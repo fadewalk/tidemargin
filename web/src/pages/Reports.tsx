@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Printer } from "lucide-react";
 import { api } from "../api";
 import type { Report } from "../types";
-import { Waterline } from "../components/Waterline";
+import { CapacityBand } from "../components/CapacityBand";
 import { StatusPill } from "../components/StatusPill";
 import { formatDays } from "../format";
 
@@ -70,7 +70,7 @@ export function Reports() {
                   </Link>
                 </td>
                 <td style={{ minWidth: 170 }}>
-                  <Waterline value={r.waterLevel} level={r.level} threshold={r.threshold} />
+                  <CapacityBand value={r.waterLevel} level={r.level} threshold={r.threshold} />
                 </td>
                 <td className="mono" style={{ color: r.headroomDays <= 7 ? "var(--red)" : "var(--amber)" }}>
                   {formatDays(r.headroomDays)}
@@ -102,7 +102,7 @@ export function Reports() {
       </section>
 
       <div className="small muted-2 section-gap">
-        报告由 Waterline 生成。所有数字可追溯到资源详情页的查询与样本。
+        报告由 CapacityBand 生成。所有数字可追溯到资源详情页的查询与样本。
       </div>
     </div>
   );

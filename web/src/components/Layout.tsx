@@ -16,10 +16,10 @@ import {
   Sun,
   UserRound,
   UsersRound,
-  Waves,
   X,
 } from "lucide-react";
 import { api } from "../api";
+import { BrandMark } from "./BrandMark";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
 import { useTheme } from "../theme";
@@ -132,10 +132,10 @@ export function Layout() {
       <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">
-            <Waves size={18} strokeWidth={2.3} />
+            <BrandMark size={21} />
           </div>
           <div className="brand-copy">
-            <div className="brand-name">WATERLINE</div>
+            <div className="brand-name">TIDEMARGIN</div>
             <div className="brand-sub">capacity review</div>
           </div>
           <button className="icon-btn sidebar-close" onClick={() => setMenuOpen(false)} aria-label="关闭导航">
@@ -173,7 +173,7 @@ export function Layout() {
           </div>
           <div className="sidebar-meta">
             <span>{managedSources.length} 个数据源</span>
-            <span>v{health?.version ?? "0.5.0"}</span>
+            <span>v{health?.version ?? "0.6.0"}</span>
           </div>
           <div className="sidebar-note">容量评审，不是容量大盘。</div>
         </div>

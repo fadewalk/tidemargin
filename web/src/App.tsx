@@ -20,7 +20,7 @@ function AuthLoading() {
   return (
     <div className="auth-loading">
       <div className="auth-loading-mark"><Waves size={22} /></div>
-      <div className="auth-loading-name">WATERLINE</div>
+      <div className="auth-loading-name">TIDEMARGIN</div>
       <div className="auth-loading-bar"><span /></div>
       <div className="auth-loading-note">正在确认实例状态…</div>
     </div>

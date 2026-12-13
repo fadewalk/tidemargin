@@ -127,7 +127,7 @@ export function UserForm({
           <>
             <div className="form-note">
               <KeyRound size={14} />
-              <span>{user?.source === "ldap" ? "该账号的密码由 LDAP 目录管理，Waterline 只保存角色和启用状态。" : "如需重置本地密码，请使用列表中的钥匙操作；重置后所有会话会失效。"}</span>
+              <span>{user?.source === "ldap" ? "该账号的密码由 LDAP 目录管理，TideMargin 只保存角色和启用状态。" : "如需重置本地密码，请使用列表中的钥匙操作；重置后所有会话会失效。"}</span>
             </div>
             <Switch checked={enabled} onChange={setEnabled} label="允许登录" hint="停用后立即撤销该账号的所有会话" />
           </>

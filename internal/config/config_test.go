@@ -31,7 +31,7 @@ resources:
     total: 320
     unit: vCPU
     source: prom
-    query: sum(waterline_k8s_namespace_cpu_ratio{namespace="payments-api"})
+    query: sum(tidemargin_k8s_namespace_cpu_ratio{namespace="payments-api"})
 `)
 	cfg, err := Load(path)
 	if err != nil {

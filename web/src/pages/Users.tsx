@@ -183,7 +183,7 @@ export function Users() {
           <div className="card-head">
             <div>
               <div className="card-title">账号目录</div>
-              <div className="card-sub">本地密码使用 bcrypt 哈希；LDAP 密码从不进入 Waterline</div>
+              <div className="card-sub">本地密码使用 bcrypt 哈希；LDAP 密码从不进入 TideMargin</div>
             </div>
             <Badge tone="accent" subtle>{users.length} 个账号</Badge>
           </div>

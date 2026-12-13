@@ -30,7 +30,7 @@
 - `Connector` 契约、健康检查、超时、错误回退。
 - `internal/live` 的 7 个 binding，覆盖 K8s namespace、K8s cluster、VM、Redis、MySQL、Ceph。
 - `/api/sources` 数据源页：来源、覆盖资源、最近同步、健康状态。
-- `/metrics`：Waterline 自身的水位/余量/用量指标。
+- `/metrics`：TideMargin 自身的水位/余量/用量指标。
 - 本地 Prometheus 30 天回填脚本 `deploy/prometheus/gen_seed.py`。
 - 深浅双主题，`?theme=light` 可直接切换。
 - `capacity.yaml` 配置驱动：多数据源、资源清单、window/step、阈值、安全余量、凭据环境变量。
@@ -53,7 +53,7 @@
 - **管理 API**：connections / resource-specs / settings / admin reload；4xx 校验与 409 冲突。
 - **测试**：store CRUD、registry health、managed provider reload、管理 API 集成。
 
-## M3 · 可评审、可管理身份（v0.5，已完成）
+## M3 · 可评审、可管理身份（已完成）
 
 **假设**：评审工作流和“谁能批”是留存的关键，而不是图表。
 
@@ -127,7 +127,7 @@
 - 接入成本主要耗在每家 CMDB 定制，而非通用模型。
 - 商业化产品推出轻量免费版且覆盖核心场景。
 
-收缩方向：保留 `capacity` 算法库 + `waterline report` CLI，放弃 Web 平台，把方法论写成系列文章。**个人品牌不一定需要一个平台，但需要一个可验证的作品。**
+收缩方向：保留 `capacity` 算法库 + `tidemargin report` CLI，放弃 Web 平台，把方法论写成系列文章。**个人品牌不一定需要一个平台，但需要一个可验证的作品。**
 
 ## 非目标（全阶段）
 

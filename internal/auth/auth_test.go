@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"waterline/internal/auth"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/auth"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 func newService(t *testing.T, cfg auth.Config) (*auth.Service, *store.Store) {
@@ -74,7 +74,7 @@ func TestPasswordPolicyAndHashing(t *testing.T) {
 	if !auth.VerifyPassword(hash, "Test-Only-Passphrase-42") {
 		t.Fatal("correct password should verify")
 	}
-	if auth.VerifyPassword(hash, "Waterline-Demo-2027") {
+	if auth.VerifyPassword(hash, "TideMargin-Demo-2027") {
 		t.Fatal("wrong password should not verify")
 	}
 }

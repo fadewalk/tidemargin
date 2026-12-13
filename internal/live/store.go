@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"waterline/internal/config"
-	"waterline/internal/connector"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 // NewFromStore builds the managed provider used by the SQLite-backed UI. A

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"waterline/internal/config"
-	"waterline/internal/connector"
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 type fakeConnector struct {
@@ -139,7 +139,7 @@ func TestConfigRequiresCredentialEnvironmentVariables(t *testing.T) {
 		Version: 1,
 		Sources: []config.Source{{
 			ID: "prom", Kind: "prometheus", URL: "http://127.0.0.1:9090",
-			UsernameEnv: "WATERLINE_TEST_MISSING_ENV",
+			UsernameEnv: "TIDEMARGIN_TEST_MISSING_ENV",
 		}},
 		Resources: []config.Resource{{
 			ID: "a", Name: "a", Domain: "k8s", Type: "namespace", Total: 1, Unit: "vCPU",
@@ -148,7 +148,7 @@ func TestConfigRequiresCredentialEnvironmentVariables(t *testing.T) {
 		}},
 	}
 	_, err := NewFromConfig(cfg, time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "WATERLINE_TEST_MISSING_ENV") {
+	if err == nil || !strings.Contains(err.Error(), "TIDEMARGIN_TEST_MISSING_ENV") {
 		t.Fatalf("expected missing env error, got %v", err)
 	}
 }

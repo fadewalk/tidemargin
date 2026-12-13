@@ -1,6 +1,6 @@
 # 贡献指南
 
-Waterline 是一个 Go + React 的单二进制容量评审系统。欢迎 issue、设计讨论和 PR，尤其是真实接入场景的反馈。
+TideMargin 是一个 Go + React 的单二进制容量评审系统。欢迎 issue、设计讨论和 PR，尤其是真实接入场景的反馈。
 
 ## 开发环境
 
@@ -9,7 +9,7 @@ Waterline 是一个 Go + React 的单二进制容量评审系统。欢迎 issue�
 - 可选：本地 Prometheus，用于验证连接器
 
 ```bash
-make build      # 构建 web + Go，产物在 bin/waterline
+make build      # 构建 web + Go，产物在 bin/tidemargin
 make test       # go test ./...
 make vet        # go vet ./...
 cd web && npm run build
@@ -18,7 +18,7 @@ cd web && npm run build
 开发模式：
 
 ```bash
-go run ./cmd/waterline -addr :8787 -web ./web/dist
+go run ./cmd/tidemargin -addr :8787 -web ./web/dist
 cd web && npm run dev
 ```
 
@@ -28,7 +28,7 @@ cd web && npm run dev
 2. `go vet ./...` 通过。
 3. `cd web && npm run build` 通过。
 4. 新增 API 或行为变更同步更新 `README.md` / `docs/`。
-5. 不提交 `waterline.db`、`.env`、真实凭据、内部域名或客户数据。
+5. 不提交 `tidemargin.db`、`.env`、真实凭据、内部域名或客户数据。
 
 ## 代码约定
 

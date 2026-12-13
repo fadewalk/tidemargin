@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 type sourceView struct {

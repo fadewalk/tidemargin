@@ -1,4 +1,4 @@
-// Package store persists the editable Waterline configuration. It is the
+// Package store persists the editable TideMargin configuration. It is the
 // source of truth for data sources, resource specs and instance settings; the
 // live provider reads it and the HTTP layer writes it.
 package store
@@ -18,8 +18,8 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"waterline/internal/config"
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 var (
@@ -38,7 +38,7 @@ type Store struct {
 // Open creates the database file and applies the schema.
 func Open(path string) (*Store, error) {
 	if path == "" {
-		path = "waterline.db"
+		path = "tidemargin.db"
 	}
 	if path != ":memory:" {
 		if dir := filepath.Dir(path); dir != "." && dir != "" {

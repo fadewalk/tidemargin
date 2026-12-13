@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 // Capability is a fact family a connector can contribute. The capacity model
@@ -79,7 +79,7 @@ type Descriptor struct {
 // Factory constructs a live connector from a stored source definition.
 type Factory func(model.SourceConfig) (Connector, error)
 
-// Registry is a static registry. Waterline is a single Go binary; dynamic
+// Registry is a static registry. TideMargin is a single Go binary; dynamic
 // imports would buy plugin discovery at the cost of a much larger security and
 // packaging surface. A source kind is compiled in on purpose.
 type Registry struct {

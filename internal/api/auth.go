@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/auth"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/auth"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 type userContextKey struct{}

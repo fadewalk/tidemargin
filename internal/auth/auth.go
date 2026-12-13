@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 var (
@@ -29,7 +29,7 @@ var (
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$`)
 
 // Permission is a capability checked by the HTTP middleware. Roles map to a
-// fixed set of permissions; there is no per-object ACL in v0.5.
+// fixed set of permissions; there is no per-object ACL in the current model.
 type Permission string
 
 const (
@@ -213,7 +213,7 @@ func (s *Service) Login(ctx context.Context, username, password string, remember
 			return s.finishLogin(ctx, user, remember, ua, ip)
 		}
 		// LDAP-backed account: verify with the directory, then keep the local
-		// role/enabled flags under Waterline's control.
+		// role/enabled flags under TideMargin's control.
 		if identity, err := s.ldap.Authenticate(ctx, username, password); err == nil {
 			return s.finishLDAPLogin(ctx, user, identity, remember, ua, ip)
 		}
@@ -456,7 +456,7 @@ func truncate(value string, max int) string {
 }
 
 // SessionCookieName is shared by the HTTP layer and tests.
-const SessionCookieName = "waterline_session"
+const SessionCookieName = "tidemargin_session"
 
 func CookieTokenFromHeader(value string) string {
 	const prefix = SessionCookieName + "="

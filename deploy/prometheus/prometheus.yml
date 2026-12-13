@@ -3,9 +3,9 @@ global:
   evaluation_interval: 30s
 
 scrape_configs:
-  # Waterline's own evaluation view. This is observability of the evaluator,
+  # TideMargin's own evaluation view. This is observability of the evaluator,
   # not the ingestion path used by the connector.
-  - job_name: waterline
+  - job_name: tidemargin
     static_configs:
       - targets: ["127.0.0.1:8787"]
 

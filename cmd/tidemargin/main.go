@@ -1,8 +1,8 @@
-// Command waterline serves the Waterline API and (optionally) the embedded
+// Command tidemargin serves the TideMargin API and (optionally) the embedded
 // web UI.
 //
-//	waterline -addr :8787
-//	waterline -addr :8787 -web ./web/dist   # dev mode, serve from disk
+//	tidemargin -addr :8787
+//	tidemargin -addr :8787 -web ./web/dist   # dev mode, serve from disk
 package main
 
 import (
@@ -16,23 +16,23 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/api"
-	"waterline/internal/auth"
-	"waterline/internal/config"
-	"waterline/internal/connector"
-	"waterline/internal/live"
-	"waterline/internal/store"
-	"waterline/web"
+	"github.com/fadewalk/tidemargin/internal/api"
+	"github.com/fadewalk/tidemargin/internal/auth"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/live"
+	"github.com/fadewalk/tidemargin/internal/store"
+	"github.com/fadewalk/tidemargin/web"
 )
 
 func main() {
 	addr := flag.String("addr", ":8787", "listen address")
 	webDir := flag.String("web", "", "serve web UI from this directory instead of the embedded build")
-	dbPath := flag.String("db", envOr("WATERLINE_DB", "waterline.db"), "SQLite database path (use :memory: for an ephemeral test)")
-	configPath := flag.String("config", os.Getenv("WATERLINE_CONFIG"), "optional capacity.yaml import path; only imported into an empty database")
-	promURL := flag.String("prometheus", os.Getenv("WATERLINE_PROMETHEUS"), "deprecated demo URL; configure data sources in the console instead")
-	_ = flag.String("prometheus-user", os.Getenv("WATERLINE_PROMETHEUS_USER"), "deprecated; use usernameEnv on a managed source")
-	_ = flag.String("prometheus-password", os.Getenv("WATERLINE_PROMETHEUS_PASSWORD"), "deprecated; use passwordEnv on a managed source")
+	dbPath := flag.String("db", envOr("TIDEMARGIN_DB", "tidemargin.db"), "SQLite database path (use :memory: for an ephemeral test)")
+	configPath := flag.String("config", os.Getenv("TIDEMARGIN_CONFIG"), "optional capacity.yaml import path; only imported into an empty database")
+	promURL := flag.String("prometheus", os.Getenv("TIDEMARGIN_PROMETHEUS"), "deprecated demo URL; configure data sources in the console instead")
+	_ = flag.String("prometheus-user", os.Getenv("TIDEMARGIN_PROMETHEUS_USER"), "deprecated; use usernameEnv on a managed source")
+	_ = flag.String("prometheus-password", os.Getenv("TIDEMARGIN_PROMETHEUS_PASSWORD"), "deprecated; use passwordEnv on a managed source")
 	refresh := flag.Duration("refresh", 0, "override the cached refresh interval; 0 uses the saved setting")
 	flag.Parse()
 
@@ -96,7 +96,7 @@ func main() {
 	if specs, err := st.ListResourceSpecs(context.Background()); err == nil {
 		resourceCount = len(specs)
 	}
-	log.Printf("Waterline %s listening on %s (SQLite %s, %d resources)", api.Version, *addr, *dbPath, resourceCount)
+	log.Printf("TideMargin %s listening on %s (SQLite %s, %d resources)", api.Version, *addr, *dbPath, resourceCount)
 	if err := http.ListenAndServe(*addr, logRequests(mux)); err != nil {
 		log.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func (h spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if os.Getenv("WATERLINE_QUIET") == "" {
+		if os.Getenv("TIDEMARGIN_QUIET") == "" {
 			log.Printf("%s %s", r.Method, r.URL.Path)
 		}
 		next.ServeHTTP(w, r)

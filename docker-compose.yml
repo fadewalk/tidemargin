@@ -1,10 +1,10 @@
 services:
-  waterline:
+  tidemargin:
     build: .
     ports:
       - "8787:8787"
     volumes:
-      - waterline-data:/data
+      - tidemargin-data:/data
     environment:
       # Optional credentials referenced by a managed source. The database only
       # stores these variable names, never their values.
@@ -13,4 +13,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  waterline-data:
+  tidemargin-data:

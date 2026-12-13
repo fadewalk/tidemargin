@@ -7,7 +7,7 @@ import { EmptyState } from "../components/ui";
 import type { Overview as OverviewData } from "../types";
 import { KpiCard } from "../components/KpiCard";
 import { Heatmap } from "../components/Heatmap";
-import { Waterline } from "../components/Waterline";
+import { CapacityBand } from "../components/CapacityBand";
 import { StatusPill } from "../components/StatusPill";
 import { domainShort, formatDays, formatNumber } from "../format";
 
@@ -21,7 +21,7 @@ function Meter({ label, used, total, unit }: { label: string; used: number; tota
           {formatNumber(used)} / {formatNumber(total)} {unit}
         </span>
       </div>
-      <div className="waterline-track" style={{ height: 8 }}>
+      <div className="capacity-band-track" style={{ height: 8 }}>
         <div className="meter-fill" style={{ width: `${Math.min(100, pct)}%` }} />
       </div>
       <div className="small muted-2" style={{ marginTop: 4 }}>
@@ -197,7 +197,7 @@ export function Overview() {
                       </Link>
                     </td>
                     <td style={{ minWidth: 150 }}>
-                      <Waterline value={r.waterLevel} level={r.level} threshold={r.threshold} />
+                      <CapacityBand value={r.waterLevel} level={r.level} threshold={r.threshold} />
                     </td>
                     <td>
                       <span className="mono" style={{ color: r.headroomDays <= 7 ? "var(--red)" : "var(--amber)" }}>

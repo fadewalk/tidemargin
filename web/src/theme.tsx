@@ -17,14 +17,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     const fromURL = new URLSearchParams(window.location.search).get("theme");
     if (fromURL === "light" || fromURL === "dark") return fromURL;
-    const saved = localStorage.getItem("waterline.theme");
+    const saved = localStorage.getItem("tidemargin.theme");
     return saved === "light" ? "light" : "dark";
   });
 
   useEffect(() => {
     const fromURL = new URLSearchParams(window.location.search).get("theme");
     if (fromURL === "light" || fromURL === "dark") return;
-    if (localStorage.getItem("waterline.theme")) return;
+    if (localStorage.getItem("tidemargin.theme")) return;
     let cancelled = false;
     api
       .settings()
@@ -41,7 +41,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("waterline.theme", theme);
+    localStorage.setItem("tidemargin.theme", theme);
   }, [theme]);
 
   return (

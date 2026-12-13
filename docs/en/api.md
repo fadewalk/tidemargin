@@ -1,0 +1,124 @@
+# API
+
+JSON over HTTP, same-origin by default, authenticated with an HttpOnly cookie. Every endpoint except the public ones requires a session; writes also require a same-origin `Origin`.
+
+- Base URL: `http://localhost:8787`
+- Content type: `application/json`
+- Cookie: `tidemargin_session`
+- Permissions: `view`, `sources:manage`, `resources:manage`, `settings:manage`, `users:manage`, `reviews:write`, `reviews:approve`, `audit:read`
+
+## Authentication
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| GET | `/api/health` | public | mode, storage, managed, version |
+| GET | `/metrics` | public | TideMargin Prometheus metrics |
+| GET | `/api/auth/status` | public | setup state, session state, LDAP enabled |
+| POST | `/api/auth/setup` | empty user table | create the first administrator |
+| POST | `/api/auth/login` | public | local or LDAP login |
+| POST | `/api/auth/logout` | session | revoke the session |
+| GET | `/api/auth/me` | session | current user and permissions |
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"change-me-please","remember":true}'
+```
+
+Sessions last 12 hours, or 7 days with `remember: true`.
+
+## Capacity
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/overview` | `view` | KPIs, heatmap, top risks, pending reviews, reclaim |
+| GET | `/api/resources?domain=&level=&q=` | `view` | filter the resource list |
+| GET | `/api/resources/{id}` | `view` | series, forecast and evidence for one resource |
+| GET | `/api/report` | `view` | weekly capacity report |
+| POST | `/api/what-if` | `view` | scale / growth scenario |
+
+`headroomDays` is an estimate derived from P95 level, daily growth and safety margin, not an SLA guarantee. `evidence` keeps the query, window, step, sample coverage and computation time.
+
+## Reviews
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/reviews?status=` | `view` | list reviews |
+| GET | `/api/reviews/{id}` | `view` | review detail, evidence and timeline |
+| POST | `/api/reviews` | `reviews:write` | create a draft |
+| PUT | `/api/reviews/{id}` | `reviews:write` | edit a draft |
+| DELETE | `/api/reviews/{id}` | `reviews:write` | delete a draft |
+| POST | `/api/reviews/{id}/transition` | `reviews:write` | submit, approve, reject, execute, withdraw, reopen |
+
+```bash
+curl -b cookies.txt -X POST http://localhost:8787/api/reviews \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "Scale payments-api by 40 pods",
+    "summary": "P95 growth leaves less than 21 days of headroom; target 90 days after the change.",
+    "action": "scale_up",
+    "dueDate": "2026-12-31",
+    "resourceIds": ["payments-api"],
+    "impact": {
+      "costDelta": "+$450/month",
+      "riskDelta": "lower",
+      "leadTime": "2 days",
+      "confidence": "medium"
+    }
+  }'
+```
+
+`action`: `scale_up` / `reclaim` / `migrate` / `observe`.
+
+```text
+draft ──submit──> pending ──approve──> approved ──execute──> executed
+  ▲                  │  │
+  │                  │  └──reject──> rejected ──reopen──> draft
+  └──────withdraw────┘
+```
+
+Approval and rejection require `reviews:approve`, currently granted to `admin` only. Every transition appends to the timeline and writes an audit event.
+
+## Sources, resources and settings
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/sources` | `view` | runtime sources and health |
+| GET | `/api/connectors` | `view` | connector catalog and config schema |
+| GET/POST | `/api/connections` | `view` / `sources:manage` | list / create a source |
+| GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | read / update / delete |
+| POST | `/api/connections/test` | `sources:manage` | test unsaved config |
+| POST | `/api/connections/{id}/test` | `sources:manage` | test a saved source |
+| GET/POST | `/api/resource-specs` | `view` / `resources:manage` | resource catalog |
+| GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
+| GET | `/api/settings` | `view` | instance settings |
+| PUT | `/api/settings` | `settings:manage` | update settings |
+| POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
+
+Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
+
+## Users and audit
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET/POST | `/api/users` | `users:manage` | list / create users |
+| PUT/DELETE | `/api/users/{id}` | `users:manage` | update / delete a user |
+| POST | `/api/users/{id}/password` | `users:manage` | reset a local password |
+| GET | `/api/audit?limit=` | `audit:read` | audit events |
+
+The last enabled admin cannot be demoted, disabled or deleted. Disabling an account or resetting a password revokes all of its sessions.
+
+## Errors
+
+| Status | Meaning |
+|---|---|
+| `400` | invalid body, fields or transition |
+| `401` | no session or expired session |
+| `403` | missing permission or origin check failed |
+| `404` | resource, review or user not found |
+| `409` | state conflict |
+| `503` | a write requires the SQLite store and it is unavailable |
+
+```json
+{ "error": "只有管理员可以批准或拒绝评审" }
+```

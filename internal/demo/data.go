@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"waterline/internal/capacity"
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/capacity"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 var demoToday = time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 func TestDefaultRegistryMetadataAndBuild(t *testing.T) {

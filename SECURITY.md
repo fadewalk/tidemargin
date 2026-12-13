@@ -18,13 +18,13 @@
 ## 部署基线
 
 - 首次初始化（创建第一个管理员）请在受信网络或本机完成，完成后再暴露端口。
-- 生产环境请放在 HTTPS 反向代理之后；Waterline 在 HTTPS 下会自动给会话 Cookie 加 `Secure`。
+- 生产环境请放在 HTTPS 反向代理之后；TideMargin 在 HTTPS 下会自动给会话 Cookie 加 `Secure`。
 - LDAP bind 密码、Prometheus 凭据只通过环境变量注入，不要写进 `capacity.yaml` 或数据库。
-- 不要把 `waterline.db` 提交到仓库；它包含用户、会话和审计数据。
-- 默认只读接入被监控系统；Waterline 不执行扩容、缩容或删除操作。
+- 不要把 `tidemargin.db` 提交到仓库；它包含用户、会话和审计数据。
+- 默认只读接入被监控系统；TideMargin 不执行扩容、缩容或删除操作。
 
 ## 已知边界
 
 - `/api/auth/setup` 仅靠“用户表为空”保护；没有 setup token 或 loopback 限制。
-- LDAP 目前只支持 `WATERLINE_LDAP_ADMIN_USERS` 名单映射管理员，没有 group → role 映射。
+- LDAP 目前只支持 `TIDEMARGIN_LDAP_ADMIN_USERS` 名单映射管理员，没有 group → role 映射。
 - 没有内置速率限制；公网部署请在反向代理层加登录限流。

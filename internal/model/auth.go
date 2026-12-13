@@ -1,6 +1,6 @@
 package model
 
-// Role is a fixed permission set. Waterline deliberately starts with three
+// Role is a fixed permission set. TideMargin deliberately starts with three
 // roles instead of a free-form policy language: capacity management has a
 // small, auditable set of actors, and a simple matrix is easier to review.
 type Role string
@@ -11,7 +11,7 @@ const (
 	RoleViewer Role = "viewer"
 )
 
-// User is an account that can authenticate against Waterline. PasswordHash is
+// User is an account that can authenticate against TideMargin. PasswordHash is
 // never serialized: the API returns User, not the persistence record.
 type User struct {
 	ID           string `json:"id"`

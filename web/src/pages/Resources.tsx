@@ -5,7 +5,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
 import type { Domain, Level, Resource, ResourceSpec } from "../types";
-import { Waterline } from "../components/Waterline";
+import { CapacityBand } from "../components/CapacityBand";
 import { Sparkline } from "../components/Sparkline";
 import { QualityText } from "../components/StatusPill";
 import { ResourceForm } from "../components/ResourceForm";
@@ -200,7 +200,7 @@ export function Resources() {
                       <div className="cell-sub">{resource.org.project} / {resource.org.module}</div>
                     </td>
                     <td><span className="tag">{domainShort(resource.domain)}</span></td>
-                    <td><Waterline value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>
+                    <td><CapacityBand value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>
                     <td>
                       <span
                         className="mono"

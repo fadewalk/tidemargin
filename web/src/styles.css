@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Waterline design system
+   TideMargin design system
    A quiet operations console: editorial typography, cool paper in light mode,
    deep ink in dark mode, one accent for action, and no decorative charts.
    ========================================================================== */
@@ -689,15 +689,15 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .quality-stale { color: var(--red); }
 .quality-unknown { color: var(--muted-2); }
 
-/* ---------- waterline & heatmap ---------- */
+/* ---------- capacity band & heatmap ---------- */
 
-.waterline { display: flex; align-items: center; gap: 8px; min-width: 140px; }
-.waterline-track { position: relative; flex: 1; height: 7px; border-radius: 999px; background: var(--track); overflow: hidden; }
-.waterline-track .zone { position: absolute; top: 0; bottom: 0; opacity: .65; }
-.waterline-track .zone.low { background: var(--green); opacity: .22; }
-.waterline-track .zone.normal { background: var(--accent); opacity: .18; }
-.waterline-track .zone.high { background: var(--red); opacity: .25; }
-.waterline-track .marker {
+.capacity-band { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.capacity-band-track { position: relative; flex: 1; height: 7px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.capacity-band-track .zone { position: absolute; top: 0; bottom: 0; opacity: .65; }
+.capacity-band-track .zone.low { background: var(--green); opacity: .22; }
+.capacity-band-track .zone.normal { background: var(--accent); opacity: .18; }
+.capacity-band-track .zone.high { background: var(--red); opacity: .25; }
+.capacity-band-track .marker {
   position: absolute;
   top: -2px;
   width: 2px;
@@ -707,13 +707,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   background: var(--text);
   box-shadow: 0 0 0 2px var(--panel);
 }
-.waterline.is-high .marker { background: var(--red); }
-.waterline.is-low .marker { background: var(--green); }
-.waterline.is-unknown .marker { display: none; }
-.waterline-value { min-width: 44px; color: var(--muted); font-family: var(--mono); font-size: 10px; text-align: right; }
-.waterline-lg .waterline-track { height: 12px; }
-.waterline-lg .waterline-track .marker { top: -3px; height: 18px; width: 3px; }
-.waterline-lg .waterline-value { font-size: 12px; }
+.capacity-band.is-high .marker { background: var(--red); }
+.capacity-band.is-low .marker { background: var(--green); }
+.capacity-band.is-unknown .marker { display: none; }
+.capacity-band-value { min-width: 44px; color: var(--muted); font-family: var(--mono); font-size: 10px; text-align: right; }
+.capacity-band-lg .capacity-band-track { height: 12px; }
+.capacity-band-lg .capacity-band-track .marker { top: -3px; height: 18px; width: 3px; }
+.capacity-band-lg .capacity-band-value { font-size: 12px; }
 .meter-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--violet)); }
 
 .heatmap { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 7px; }
@@ -1202,7 +1202,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 }
 
 /* ==========================================================================
-   Auth, identity and account surfaces (v0.5)
+   Auth, identity and account surfaces (v0.6)
    ========================================================================== */
 
 .auth-page {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 // User persistence and sessions live beside the capacity configuration. The

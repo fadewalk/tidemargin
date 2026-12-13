@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"waterline/internal/config"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 func TestManagedProviderReloadsSQLiteCatalog(t *testing.T) {
@@ -41,7 +41,7 @@ func TestManagedProviderReloadsSQLiteCatalog(t *testing.T) {
 	defer srv.Close()
 
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "waterline.db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "tidemargin.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 func TestClassify(t *testing.T) {

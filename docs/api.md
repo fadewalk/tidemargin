@@ -1,0 +1,160 @@
+# API
+
+TideMargin 的 API 是 JSON over HTTP，默认同源、Cookie 会话认证。除公开端点外，所有请求都要求有效会话；写请求还要求同源 `Origin`。
+
+- 基地址：`http://localhost:8787`
+- 内容类型：`application/json`
+- 认证：`tidemargin_session` HttpOnly Cookie
+- 权限：`view`、`sources:manage`、`resources:manage`、`settings:manage`、`users:manage`、`reviews:write`、`reviews:approve`、`audit:read`
+
+## 认证
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/health` | 公开 | 健康检查，返回 mode / storage / managed / version |
+| GET | `/metrics` | 公开 | TideMargin 自身 Prometheus 指标 |
+| GET | `/api/auth/status` | 公开 | 初始化状态、登录状态、LDAP 是否启用 |
+| POST | `/api/auth/setup` | 仅空用户表 | 创建第一个管理员 |
+| POST | `/api/auth/login` | 公开 | 本地或 LDAP 登录 |
+| POST | `/api/auth/logout` | 登录 | 注销并删除会话 |
+| GET | `/api/auth/me` | 登录 | 当前用户与权限点 |
+
+首次初始化：
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/setup \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","displayName":"平台管理员","password":"change-me-please"}'
+```
+
+登录：
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"change-me-please","remember":true}'
+```
+
+后续请求带上 `-b cookies.txt`。会话默认 12 小时；`remember: true` 延长到 7 天。
+
+## 容量与报表
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/overview` | `view` | KPI、热力图、高风险、待决策、可回收 |
+| GET | `/api/resources?domain=&level=&q=` | `view` | 资源列表，可按域、水位、关键字过滤 |
+| GET | `/api/resources/{id}` | `view` | 资源详情，含 series / forecast / evidence |
+| GET | `/api/report` | `view` | 周报 |
+| POST | `/api/what-if` | `view` | 扩容 / 增长沙盘 |
+
+```bash
+curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level=high'
+```
+
+`headroomDays` 是由 P95 水位、日均增速和安全余量推导的估算值，不是 SLA 承诺。`evidence` 保留查询、窗口、步长、样本覆盖和计算时间，便于复算。
+
+## 评审
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/reviews?status=` | `view` | 评审列表 |
+| GET | `/api/reviews/{id}` | `view` | 评审详情，含资源、证据、时间线 |
+| POST | `/api/reviews` | `reviews:write` | 创建评审草稿 |
+| PUT | `/api/reviews/{id}` | `reviews:write` | 编辑草稿 |
+| DELETE | `/api/reviews/{id}` | `reviews:write` | 删除草稿 |
+| POST | `/api/reviews/{id}/transition` | `reviews:write` | 提交、批准、拒绝、执行、撤回、重开 |
+
+创建：
+
+```bash
+curl -b cookies.txt -X POST http://localhost:8787/api/reviews \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title": "payments-api 扩容 40 个 Pod",
+    "summary": "按过去 14 天 P95 增速，现有余量不足 21 天；扩容后目标余量 90 天。",
+    "action": "scale_up",
+    "dueDate": "2026-12-31",
+    "resourceIds": ["payments-api"],
+    "impact": {
+      "costDelta": "+¥3,200/月",
+      "riskDelta": "降低",
+      "leadTime": "2 天",
+      "confidence": "中"
+    }
+  }'
+```
+
+`action`：`scale_up` / `reclaim` / `migrate` / `observe`。
+
+状态变更：
+
+```bash
+curl -b cookies.txt -X POST http://localhost:8787/api/reviews/CR-20261213-101121-DE2F/transition \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"pending","note":"提交审批"}'
+```
+
+状态机：
+
+```text
+draft ──submit──> pending ──approve──> approved ──execute──> executed
+  ▲                  │  │
+  │                  │  └──reject──> rejected ──reopen──> draft
+  └──────withdraw────┘
+```
+
+批准和拒绝需要 `reviews:approve`，当前只有 `admin` 拥有。每次状态变更都会追加时间线并写审计。
+
+## 数据源与连接器
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/sources` | `view` | 运行期数据源、覆盖资源、最近同步、健康状态 |
+| GET | `/api/connectors` | `view` | 连接器目录、能力、配置 schema、scope |
+| GET | `/api/connections` | `view` | 已保存连接列表 |
+| POST | `/api/connections` | `sources:manage` | 新建连接 |
+| GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | 详情 / 更新 / 删除 |
+| POST | `/api/connections/test` | `sources:manage` | 使用未保存配置测试 |
+| POST | `/api/connections/{id}/test` | `sources:manage` | 测试已保存连接 |
+| POST | `/api/admin/reload` | `sources:manage` | 手动重建 Provider 缓存 |
+
+密钥不通过 API 写入。连接配置只保存环境变量名（如 `usernameEnv` / `passwordEnv`），实际值由部署环境注入。
+
+## 资源目录与设置
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET/POST | `/api/resource-specs` | `view` / `resources:manage` | 资源目录列表 / 新建 |
+| GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | 详情 / 更新 / 删除 |
+| GET | `/api/settings` | `view` | 实例设置 |
+| PUT | `/api/settings` | `settings:manage` | 更新实例设置 |
+
+一个资源可以有指标绑定，也可以只有资源目录（inventory-only）。指标源只回答“用了多少”；总量、分配量、归属来自资源目录。
+
+## 用户与审计
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET/POST | `/api/users` | `users:manage` | 用户列表 / 创建 |
+| PUT/DELETE | `/api/users/{id}` | `users:manage` | 更新 / 删除 |
+| POST | `/api/users/{id}/password` | `users:manage` | 重置本地密码 |
+| GET | `/api/audit?limit=` | `audit:read` | 审计日志 |
+
+最后一个启用管理员不能被降级、停用或删除。停用账号或重置密码会撤销该用户全部会话。
+
+## 错误
+
+| 状态码 | 含义 |
+|---|---|
+| `400` | 请求体、字段或状态转换参数不合法 |
+| `401` | 未登录或会话过期 |
+| `403` | 已登录但缺少权限，或 Origin 校验失败 |
+| `404` | 资源 / 评审 / 用户不存在 |
+| `409` | 状态冲突，例如非法评审状态转换 |
+| `503` | 需要 SQLite store 的写操作未启用 |
+
+错误响应：
+
+```json
+{ "error": "只有管理员可以批准或拒绝评审" }
+```

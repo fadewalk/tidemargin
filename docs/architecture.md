@@ -1,11 +1,15 @@
 # 架构与集成
 
-## 当前版本（v0.5）
+![TideMargin 架构：React SPA、Go API、认证与 RBAC、容量评审、SQLite、连接器注册表、Prometheus](/architecture-light.svg)
+
+> 上图由 [Archify](https://github.com/tt-a1i/archify) 基于仓库源码生成；浅色/深色 SVG 在 `docs/public/`，也可以打开[交互式架构图](/architecture-explorer.html)。
+
+## 当前实现
 
 目标：从“一份 YAML 的容量 demo”走到“可管理、可接入、可持久化、可审批的容量管理台”，同时保留单二进制和失败可见这两条底线。
 
 ```text
-cmd/waterline
+cmd/tidemargin
   ├── internal/model        Resource / Review / Evidence / SourceConfig / ResourceSpec / Settings
   ├── internal/capacity     水位、余量、数据质量、可回收
   ├── internal/config       capacity.yaml 解析、默认值与校验（导入用）
@@ -31,26 +35,9 @@ cmd/waterline
 
 ### 数据流
 
-```text
-capacity.yaml ──import（仅空库）──┐
-                                  ▼
-                             SQLite store
-                           （sources / resources / settings / users / sessions / reviews / audit）
-                                  │
-                                  ├──> live.Provider ──> Dataset ──> API / SPA
-                                  │         │
-                                  │         ├── Connector Registry
-                                  │         │     ├── prometheus (stable)
-                                  │         │     ├── victoriametrics (stable)
-                                  │         │     └── kubernetes / cmdb / cloud / exporter (planned)
-                                  │         └── Evidence ──> Overview / Report / Review
-                                  │
-                                  ├──<── 管理 API：source / resource / settings / users CRUD
-                                  ├──<── 评审 API：draft → pending → approved / rejected → executed
-                                  └──<── auth.Service：登录、会话、RBAC、审计
-```
+`capacity.yaml` 只在空库时导入 SQLite。运行期由 `live.Provider` 从 store 读取数据源与资源目录，按 binding 构建连接器并拉取指标；结果形成 `Dataset`，供总览、周报、资源详情和评审复用。管理台保存后调用 `Provider.Reload()`，无需重启进程。
 
-关键点：**资源目录和指标是两条线**。Prometheus 只回答“用了多少”，总量、分配量、归属来自 SQLite 里的资源目录；两者通过 resource id 绑定。管理台保存后调用 `Provider.Reload()`，无需重启进程。
+关键点：**资源目录和指标是两条线**。Prometheus 只回答“用了多少”，总量、分配量、归属来自 SQLite 里的资源目录；两者通过 resource id 绑定。
 
 ### 存储
 
@@ -73,9 +60,9 @@ audit_events(id, at, actor_id, actor_name, action, target, detail)
 - 密码只存 bcrypt hash；会话只存 token 的 SHA-256，不存明文 token。
 - 删除 source 会把绑定资源的 `source_id` 和 `query` 清空，资源保留为 inventory-only。
 - 评审的 `resource_ids` / `impact` / `evidence` / `timeline` 以 JSON 存在 `reviews` 行内；当前版本不单独建 event 表，保证删除/编辑评审时时间线一致性。
-- 迁移在启动时执行；v0.4 旧库会自动补 `sources.options` 列，并创建 v0.5 新表。
+- 迁移在启动时执行；v0.4 旧库会自动补 `sources.options` 列，并创建认证与评审表。
 
-为什么不是 DuckDB：Waterline 的主库是配置和资源目录，属于高频小事务 CRUD；SQLite 的 WAL、单文件备份和纯 Go 驱动更贴合。DuckDB 适合批量列式分析，未来可以作为历史快照/报表的可选分析引擎，而不是管理台主库。切换 PostgreSQL 的边界留在 `internal/store`，API 与页面不直接依赖 SQLite。
+为什么不是 DuckDB：TideMargin 的主库是配置和资源目录，属于高频小事务 CRUD；SQLite 的 WAL、单文件备份和纯 Go 驱动更贴合。DuckDB 适合批量列式分析，未来可以作为历史快照/报表的可选分析引擎，而不是管理台主库。切换 PostgreSQL 的边界留在 `internal/store`，API 与页面不直接依赖 SQLite。
 
 ### Connector Registry
 
@@ -103,60 +90,37 @@ type Factory func(model.SourceConfig) (Connector, error)
 - **健康检查**：`Registry.Test` 构建临时 connector 调 `Health`，不污染运行中的 Provider 缓存。
 - **稳定/规划分离**：`planned` 连接器在目录中可见、可解释，但 `Build` 会明确报错，不返回半成品。
 
-为什么不学 Keep 做 Python 动态 import：Waterline 是单 Go 二进制，静态注册换来更小的打包、审计和供应链面。Keep 的 `BaseProvider` 与 AlertDto / incident / webhook 耦合很深，直接搬会污染容量领域模型；我们只借 provider 元数据、schema、scope、health、registry 这些工程形式。
+为什么不学 Keep 做 Python 动态 import：TideMargin 是单 Go 二进制，静态注册换来更小的打包、审计和供应链面。Keep 的 `BaseProvider` 与 AlertDto / incident / webhook 耦合很深，直接搬会污染容量领域模型；我们只借 provider 元数据、schema、scope、health、registry 这些工程形式。
 
 ### API
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/health` | 健康检查，返回 mode / storage / managed / sources / version |
-| GET | `/api/auth/status` | 初始化状态、登录状态、LDAP 是否启用 |
-| POST | `/api/auth/setup` | 首次创建管理员（仅用户表为空） |
-| POST | `/api/auth/login` | 本地或 LDAP 登录，写入 HttpOnly Cookie |
-| POST | `/api/auth/logout` | 注销并删除会话 |
-| GET | `/api/auth/me` | 当前用户与权限点 |
-| GET | `/api/overview` | KPI、热力图、高风险、待决策、可回收 |
-| GET | `/api/resources?domain=&level=&q=` | 资源列表 |
-| GET | `/api/resources/{id}` | 资源详情（series / forecast / evidence） |
-| GET | `/api/reviews?status=` | 评审列表（SQLite 持久化） |
-| GET | `/api/reviews/{id}` | 评审详情，含资源、证据、时间线 |
-| POST | `/api/reviews` | 创建评审草稿 |
-| PUT/DELETE | `/api/reviews/{id}` | 编辑/删除草稿 |
-| POST | `/api/reviews/{id}/transition` | 提交、批准、拒绝、执行、撤回、重开 |
-| GET | `/api/report` | 周报 |
-| GET | `/api/sources` | 运行期数据源、覆盖资源、最近同步、健康状态 |
-| GET | `/api/connectors` | 连接器目录、能力、配置 schema、scope |
-| GET/POST | `/api/connections` | 数据源列表 / 接入 |
-| GET/PUT/DELETE | `/api/connections/{id}` | 数据源详情 / 更新 / 删除 |
-| POST | `/api/connections/test` | 使用未保存配置测试连接 |
-| POST | `/api/connections/{id}/test` | 测试已保存连接 |
-| GET/POST | `/api/resource-specs` | 资源目录列表 / 新建 |
-| GET/PUT/DELETE | `/api/resource-specs/{id}` | 资源目录详情 / 更新 / 删除 |
-| GET/PUT | `/api/settings` | 实例设置 |
-| POST | `/api/admin/reload` | 手动重建 Provider 缓存 |
-| POST | `/api/what-if` | 扩容/增长沙盘 |
-| GET/POST | `/api/users` | 用户列表 / 创建 |
-| PUT/DELETE | `/api/users/{id}` | 更新 / 删除用户 |
-| POST | `/api/users/{id}/password` | 重置本地密码 |
-| GET | `/api/audit?limit=` | 审计日志 |
-| GET | `/metrics` | Waterline 自身指标（资源水位/余量/用量） |
+HTTP API 按公开认证、容量读取、评审工作流、连接器管理、用户与审计分组。完整端点、权限和 curl 示例见 [API](./api.md)。
 
-`/metrics` 让 Waterline 自己也能被 Prometheus 抓取，便于监控“容量系统的容量”。
+评审状态机：
+
+```text
+draft ──submit──> pending ──approve──> approved ──execute──> executed
+  ▲                  │  │
+  │                  │  └──reject──> rejected ──reopen──> draft
+  └──────withdraw────┘
+```
+
+`/metrics` 让 TideMargin 自己也能被 Prometheus 抓取，便于监控“容量系统的容量”。
 
 ### 启动
 
 ```bash
 # 默认：SQLite + 空库首次导入 capacity.example.yaml
-./bin/waterline
+./bin/tidemargin
 
 # 指定数据库与地址
-./bin/waterline -addr :8787 -db ./data/waterline.db
+./bin/tidemargin -addr :8787 -db ./data/tidemargin.db
 
 # 显式导入（仅空库）
-./bin/waterline -addr :8787 -db ./waterline.db -config capacity.yaml
+./bin/tidemargin -addr :8787 -db ./tidemargin.db -config capacity.yaml
 
 # 前端分离开发
-go run ./cmd/waterline -addr :8787 -web ./web/dist
+go run ./cmd/tidemargin -addr :8787 -web ./web/dist
 ```
 
 `-prometheus` / `-prometheus-user` / `-prometheus-password` 已 deprecated：运行期数据源改由管理台配置，凭据仍从环境变量读取。
@@ -165,7 +129,7 @@ go run ./cmd/waterline -addr :8787 -web ./web/dist
 
 ```bash
 make build   # 先构建 web，再 go build（embed dist）
-./bin/waterline
+./bin/tidemargin
 ```
 
 `web/dist` 保留一个占位 `index.html`，因此即使没构建前端，`go build ./...` 也能通过。
@@ -218,7 +182,7 @@ type InventoryConnector interface {
 
 ### 身份增强
 
-- LDAP group → role 映射，替代手工维护 `WATERLINE_LDAP_ADMIN_USERS`。
+- LDAP group → role 映射，替代手工维护 `TIDEMARGIN_LDAP_ADMIN_USERS`。
 - 审批组：按项目/域指定审批人，而不是只有 admin 能批。
 - OIDC / OAuth2 登录，适配企业 SSO。
 - 首次初始化 token 或仅 loopback 限制，降低抢注风险。

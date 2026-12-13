@@ -32,16 +32,16 @@ type LDAPConfig struct {
 
 func LDAPConfigFromEnv() LDAPConfig {
 	cfg := LDAPConfig{
-		URL:             strings.TrimSpace(os.Getenv("WATERLINE_LDAP_URL")),
-		BindDN:          strings.TrimSpace(os.Getenv("WATERLINE_LDAP_BIND_DN")),
-		BindPassword:    os.Getenv("WATERLINE_LDAP_BIND_PASSWORD"),
-		BaseDN:          strings.TrimSpace(os.Getenv("WATERLINE_LDAP_BASE_DN")),
-		UserFilter:      strings.TrimSpace(os.Getenv("WATERLINE_LDAP_USER_FILTER")),
-		DisplayNameAttr: strings.TrimSpace(os.Getenv("WATERLINE_LDAP_DISPLAY_ATTR")),
-		EmailAttr:       strings.TrimSpace(os.Getenv("WATERLINE_LDAP_EMAIL_ATTR")),
+		URL:             strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_URL")),
+		BindDN:          strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_BIND_DN")),
+		BindPassword:    os.Getenv("TIDEMARGIN_LDAP_BIND_PASSWORD"),
+		BaseDN:          strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_BASE_DN")),
+		UserFilter:      strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_USER_FILTER")),
+		DisplayNameAttr: strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_DISPLAY_ATTR")),
+		EmailAttr:       strings.TrimSpace(os.Getenv("TIDEMARGIN_LDAP_EMAIL_ATTR")),
 	}
-	cfg.StartTLS = envBool("WATERLINE_LDAP_START_TLS")
-	cfg.InsecureSkipVerify = envBool("WATERLINE_LDAP_INSECURE_SKIP_VERIFY")
+	cfg.StartTLS = envBool("TIDEMARGIN_LDAP_START_TLS")
+	cfg.InsecureSkipVerify = envBool("TIDEMARGIN_LDAP_INSECURE_SKIP_VERIFY")
 	cfg.Enabled = cfg.URL != "" && cfg.BaseDN != ""
 	if cfg.UserFilter == "" {
 		cfg.UserFilter = "(uid={username})"
@@ -52,7 +52,7 @@ func LDAPConfigFromEnv() LDAPConfig {
 	if cfg.EmailAttr == "" {
 		cfg.EmailAttr = "mail"
 	}
-	if raw := os.Getenv("WATERLINE_LDAP_ADMIN_USERS"); raw != "" {
+	if raw := os.Getenv("TIDEMARGIN_LDAP_ADMIN_USERS"); raw != "" {
 		for _, item := range strings.Split(raw, ",") {
 			if item = strings.TrimSpace(item); item != "" {
 				cfg.AdminUsers = append(cfg.AdminUsers, item)
@@ -60,7 +60,7 @@ func LDAPConfigFromEnv() LDAPConfig {
 		}
 	}
 	cfg.Timeout = 8 * time.Second
-	if raw := os.Getenv("WATERLINE_LDAP_TIMEOUT"); raw != "" {
+	if raw := os.Getenv("TIDEMARGIN_LDAP_TIMEOUT"); raw != "" {
 		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
 			cfg.Timeout = d
 		}

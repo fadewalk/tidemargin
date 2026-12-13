@@ -25,3 +25,12 @@ capacity.yaml
 
 # codegraph local index
 .codegraph/
+
+# docs
+node_modules/
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+
+# local Archify workspace
+.archify/

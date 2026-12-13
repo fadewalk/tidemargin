@@ -1,4 +1,4 @@
-// Package capacity contains the small set of calculations Waterline treats as
+// Package capacity contains the small set of calculations TideMargin treats as
 // product logic: water-line classification, headroom projection and data
 // quality. Everything else is plumbing.
 package capacity
@@ -6,7 +6,7 @@ package capacity
 import (
 	"math"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 const (

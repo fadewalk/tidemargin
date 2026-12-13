@@ -1,4 +1,4 @@
-// Package model defines the core vocabulary of Waterline.
+// Package model defines the core vocabulary of TideMargin.
 //
 // The domain is intentionally small: a Resource has a capacity, an allocation
 // and a measured usage; a water level turns those numbers into a decision; a
@@ -105,7 +105,7 @@ type TimelineEvent struct {
 	Event string `json:"event"`
 }
 
-// Review is the core artifact of Waterline: a capacity change proposal with
+// Review is the core artifact of TideMargin: a capacity change proposal with
 // evidence, impact, ownership and an approval trail.
 type Review struct {
 	ID          string          `json:"id"`

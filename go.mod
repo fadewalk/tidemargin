@@ -1,4 +1,4 @@
-module waterline
+module github.com/fadewalk/tidemargin
 
 go 1.22
 

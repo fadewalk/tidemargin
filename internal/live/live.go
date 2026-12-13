@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"waterline/internal/capacity"
-	"waterline/internal/config"
-	"waterline/internal/connector"
-	"waterline/internal/demo"
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/capacity"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/demo"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 const (

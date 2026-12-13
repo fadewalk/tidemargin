@@ -47,7 +47,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       // keep the HTTP status when the body is not JSON
     }
     if (res.status === 401 && !path.startsWith("/api/auth/")) {
-      window.dispatchEvent(new CustomEvent("waterline:unauthorized"));
+      window.dispatchEvent(new CustomEvent("tidemargin:unauthorized"));
     }
     throw new ApiError(message, res.status, code);
   }

@@ -1,0 +1,70 @@
+# Data sources and connectors
+
+## Boundary
+
+A metric source answers only “how much is used”. Total capacity, allocation, ownership and thresholds come from the resource catalog in SQLite. Mixing those facts into Prometheus queries makes capacity impossible to audit.
+
+## Current contract
+
+```go
+type Connector interface {
+    ID() string
+    Kind() string
+    Health(ctx context.Context) error
+}
+
+type MetricsConnector interface {
+    Connector
+    QueryRange(ctx context.Context, q RangeQuery) (RangeResult, error)
+}
+
+type InventoryConnector interface {
+    Connector
+    Discover(ctx context.Context) ([]model.ResourceSpec, error)
+}
+```
+
+`InventoryConnector` is reserved for Kubernetes, CMDB and cloud discovery. The stable connectors today implement `MetricsConnector`.
+
+Rules:
+
+- **One binding, one series.** Aggregation belongs in the query, not in a silent sum over multiple pods or clusters.
+- **Align the window to the step.** Otherwise Prometheus range evaluation can return an empty result because of the 5-minute lookback.
+- **Aggregate per UTC day** and compute P95/Max.
+- **Record data quality** as `samples / expected`.
+- **Never turn a missing sample into zero.** A failed query produces `unknown` with an error state.
+
+## Metadata-driven configuration
+
+Each connector registers a `Descriptor` with capabilities, config fields, required scopes and documentation. The frontend renders the form from that descriptor, so adding a connector does not require a new bespoke page.
+
+Source rows store:
+
+- stable fields: `url`, `timeout`, `enabled`;
+- references to credentials: `usernameEnv`, `passwordEnv`;
+- connector-specific options as a JSON map.
+
+The database never stores the credential values.
+
+## Current adapters
+
+| Source | Provides | Status |
+|---|---|---|
+| SQLite resource catalog | resources, ownership, thresholds, query bindings | available |
+| Prometheus | metrics | available, multi-source |
+| VictoriaMetrics | metrics (Prometheus-compatible API) | available |
+| Kubernetes API / kube-state-metrics | inventory + metrics | planned |
+| CMDB (BlueKing / NetBox / custom) | ownership + inventory | planned |
+| Cloud monitoring (CloudWatch / Azure / GCP / Alibaba Cloud) | metrics | planned |
+| MySQL / Redis / Ceph exporters | metrics | planned, reuse existing exporters |
+| ITSM / change systems | review execution result | planned |
+
+## Relationship to Gengfu / KeepHQ
+
+TideMargin borrows engineering patterns — provider metadata, config schema, scope checks, health checks and a registry — but not the alert/incident domain model, webhook delivery, deduplication or Python dynamic imports. The registry is a Go static registry; the domain model stays capacity-specific.
+
+The practical difference: KeepHQ is built around alert routing and incident workflows; TideMargin is built around a capacity decision and its evidence.
+
+## Why not just use Prometheus + forecasting?
+
+Prometheus can tell you a level and a trend. It cannot tell you who owns the resource, whether the capacity request is approved, what the cost/risk impact is, or which change ticket executed it. TideMargin keeps that decision layer separate from the metric layer.

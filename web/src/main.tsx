@@ -6,7 +6,7 @@ import { ThemeProvider } from "./theme";
 import { ToastProvider } from "./components/ui";
 import "./styles.css";
 
-const saved = localStorage.getItem("waterline.theme");
+const saved = localStorage.getItem("tidemargin.theme");
 document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

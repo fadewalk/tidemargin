@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, UserRound, Waves } from "lucide-react";
+import { Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "../auth";
+import { BrandMark } from "../components/BrandMark";
 import { Spinner } from "../components/ui";
 
 function PasswordInput({
@@ -40,8 +41,8 @@ function AuthVisual({ setup }: { setup?: boolean }) {
     <section className="auth-visual" aria-hidden="true">
       <div className="auth-grid" />
       <div className="auth-visual-top">
-        <span className="auth-mark"><Waves size={19} strokeWidth={2.2} /></span>
-        <span className="auth-wordmark">WATERLINE</span>
+        <span className="auth-mark"><BrandMark size={22} /></span>
+        <span className="auth-wordmark">TIDEMARGIN</span>
         <span className="auth-wordmark-sub">capacity review</span>
       </div>
       <div className="auth-visual-copy">
@@ -71,12 +72,12 @@ function AuthShell({ children, setup }: { children: React.ReactNode; setup?: boo
       <section className="auth-panel">
         <div className="auth-panel-inner">
           <div className="auth-mobile-brand">
-            <span className="auth-mark"><Waves size={17} /></span>
-            <span>WATERLINE</span>
+            <span className="auth-mark"><BrandMark size={20} /></span>
+            <span>TIDEMARGIN</span>
           </div>
           {children}
           <div className="auth-foot">
-            <span>Waterline v0.5</span>
+            <span>TideMargin v0.6</span>
             <span>容量评审 · 不是容量大盘</span>
           </div>
         </div>
@@ -115,7 +116,7 @@ export function LoginPage() {
       <div className="auth-card">
         <div className="auth-card-head">
           <div className="eyebrow">Welcome back</div>
-          <h2>登录 Waterline</h2>
+          <h2>登录 TideMargin</h2>
           <p>使用本地账号，或由目录服务验证的 LDAP 账号。</p>
         </div>
 
@@ -161,7 +162,7 @@ export function LoginPage() {
         </form>
 
         <div className="auth-note">
-          没有账号？Waterline 不开放自助注册。请联系实例管理员在「访问控制」中创建账号。
+          没有账号？TideMargin 不开放自助注册。请联系实例管理员在「访问控制」中创建账号。
         </div>
       </div>
     </AuthShell>

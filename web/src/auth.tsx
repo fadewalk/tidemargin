@@ -59,8 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ldapEnabled: current?.ldapEnabled ?? false,
       }));
     };
-    window.addEventListener("waterline:unauthorized", onUnauthorized);
-    return () => window.removeEventListener("waterline:unauthorized", onUnauthorized);
+    window.addEventListener("tidemargin:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("tidemargin:unauthorized", onUnauthorized);
   }, []);
 
   const login = useCallback(async (username: string, password: string, remember: boolean) => {

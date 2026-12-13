@@ -13,7 +13,7 @@ import {
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Resource, Review } from "../types";
-import { Waterline } from "../components/Waterline";
+import { CapacityBand } from "../components/CapacityBand";
 import { StatusPill } from "../components/StatusPill";
 import { ReviewForm } from "../components/ReviewForm";
 import { ConfirmDialog, Drawer, Spinner, useToast } from "../components/ui";
@@ -209,7 +209,7 @@ export function ReviewDetail() {
                           <div className="cell-sub">{resource.org.module}</div>
                         </Link>
                       </td>
-                      <td><Waterline value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>
+                      <td><CapacityBand value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>
                       <td className="mono">{resource.level === "unknown" ? "—" : `${resource.headroomDays} 天`}</td>
                       <td className="muted">{resource.owner || "—"}</td>
                     </tr>

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/config"
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 // Prometheus is a read-only Prometheus/VictoriaMetrics connector. Both expose

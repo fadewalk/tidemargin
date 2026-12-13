@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 // Reviews are stored as a small relational shell plus JSON documents for the

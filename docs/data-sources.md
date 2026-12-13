@@ -10,11 +10,11 @@
 | 资源目录 | 总量多少、分配多少、属于哪个集群/池 | SQLite、K8s API、CMDB、云资源 API |
 | 归属 | 谁负责、哪个项目/环境/模块 | SQLite、CMDB、K8s labels、服务目录 |
 
-Waterline 不要求一个数据源同时提供三类事实。连接器只负责把外部事实归一化成 `Resource / Point / Evidence`，水位、余量、评审由模型层计算。
+TideMargin 不要求一个数据源同时提供三类事实。连接器只负责把外部事实归一化成 `Resource / Point / Evidence`，水位、余量、评审由模型层计算。
 
-这也是它和“再接一个 Grafana 数据源”的区别：Grafana 数据源产出图，Waterline 连接器产出**可引用的证据**。
+这也是它和“再接一个 Grafana 数据源”的区别：Grafana 数据源产出图，TideMargin 连接器产出**可引用的证据**。
 
-## 当前契约（v0.5）
+## 当前契约
 
 连接器拆成三个层次，避免让只提供指标的 adapter 被迫实现库存发现：
 
@@ -90,7 +90,7 @@ type Factory func(model.SourceConfig) (Connector, error)
 4. 保存后写入 SQLite，`Provider.Reload()` 重建运行期 catalog。
 5. `GET /api/connections` 返回源状态、覆盖资源、最近同步和备注。
 
-为什么不做 Python 动态 import：Waterline 是单 Go 二进制，静态注册换来更小的打包、审计和供应链面。Keep 的 `BaseProvider` 与 AlertDto / incident / webhook 耦合很深，直接搬会污染容量领域模型；我们只借 provider 元数据、schema、scope、health、registry 这些工程形式。
+为什么不做 Python 动态 import：TideMargin 是单 Go 二进制，静态注册换来更小的打包、审计和供应链面。Keep 的 `BaseProvider` 与 AlertDto / incident / webhook 耦合很深，直接搬会污染容量领域模型；我们只借 provider 元数据、schema、scope、health、registry 这些工程形式。
 
 ## Prometheus / VictoriaMetrics
 
@@ -136,7 +136,7 @@ Gengfu 是 KeepHQ 的二开，二者共享一套很成熟的连接器范式。�
 
 ### 对象不同
 
-| | Gengfu / Keep | Waterline |
+| | Gengfu / Keep | TideMargin |
 |---|---|---|
 | 核心对象 | 告警/事件（Alert） | 资源/水位（Resource / Review） |
 | 数据形态 | 离散事件流 | 周期数值快照 |
@@ -149,7 +149,7 @@ Gengfu 是 KeepHQ 的二开，二者共享一套很成熟的连接器范式。�
 
 Keep 的 `BaseProvider` 定义了 `validate_config`、`validate_scopes`、`_query`、`_format_alert`、`_get_alerts`、`setup_webhook`、`pull_topology`，并用 `PROVIDER_CATEGORY`、`PROVIDER_TAGS`、`FINGERPRINT_FIELDS`、`PROVIDER_SCOPES` 描述 provider。它把 100 多个外部系统统一成告警，这是事件接入的正确答案。
 
-Waterline 的 `Connector` 更窄：只做 `Health` 和 `QueryRange` 两件事。它不需要 webhook、fingerprint、incident，因为容量评审处理的是“过去 30 天的第 95 百分位”，不是“此刻发生了一次什么”。
+TideMargin 的 `Connector` 更窄：只做 `Health` 和 `QueryRange` 两件事。它不需要 webhook、fingerprint、incident，因为容量评审处理的是“过去 30 天的第 95 百分位”，不是“此刻发生了一次什么”。
 
 ### 可以借鉴的部分
 
@@ -166,11 +166,11 @@ Waterline 的 `Connector` 更窄：只做 `Health` 和 `QueryRange` 两件事。
 - **webhook 优先**：容量数据是拉取的周期快照，不是推送事件。
 - **把资源目录塞进指标源**：Prometheus 不是 CMDB，标签缺失时应在资源目录层解决。
 
-一句话：**Gengfu 把“发生了什么”接进来，Waterline 把“还剩多少、什么时候用完、该不该批”算出来。** 两者可以共享连接器工程经验，但不共享领域模型。
+一句话：**Gengfu 把“发生了什么”接进来，TideMargin 把“还剩多少、什么时候用完、该不该批”算出来。** 两者可以共享连接器工程经验，但不共享领域模型。
 
 ## YAML 作为一次性导入
 
-v0.3 的 `capacity.yaml` 仍然保留，但 v0.5 的运行期事实源是 SQLite。`-config` 只向空库导入：
+v0.3 的 `capacity.yaml` 仍然保留，但 当前运行期事实源是 SQLite。`-config` 只向空库导入：
 
 ```yaml
 version: 1
@@ -181,8 +181,8 @@ sources:
     kind: prometheus
     url: https://prometheus.example.com
     timeout: 12s
-    usernameEnv: WATERLINE_PROM_USER
-    passwordEnv: WATERLINE_PROM_PASSWORD
+    usernameEnv: TIDEMARGIN_PROM_USER
+    passwordEnv: TIDEMARGIN_PROM_PASSWORD
 
 resources:
   - id: payments-api

@@ -210,7 +210,7 @@ headroom    = clamp(headroom, 0, 365)
 - `used >= usable` 记为 0。
 - 365 不是“无限”，是“一年内不需要动作”。
 
-> 安全余量是策略，不是物理常数。核心系统可能保留 30%，互联网业务可能只保留 5%。v0.5 支持按 resource 的 `safetyMargin` 覆盖，缺省 0.9，并可在实例设置里改默认目标余量。
+> 安全余量是策略，不是物理常数。核心系统可能保留 30%，互联网业务可能只保留 5%。当前实现支持按 resource 的 `safetyMargin` 覆盖，缺省 0.9，并可在实例设置里改默认目标余量。
 
 ### 4. 数据质量
 
@@ -247,7 +247,7 @@ draft ──提交──> pending ──批准──> approved ──执行─�
 
 - `pending` 允许“资源目录-only”的资源没有指标证据，但 UI 会显式标注无数据，不能把缺失当 0。
 - `approved` 必须有 reviewer 和 dueDate；批准/拒绝人写入 reviewer。
-- `executed` 表示运维已在变更系统确认执行；当前 Waterline 不保存执行结果字段，也不调用扩容 API。
+- `executed` 表示运维已在变更系统确认执行；当前 TideMargin 不保存执行结果字段，也不调用扩容 API。
 - 状态变更通过 API 状态机追加 timeline；审计表 `audit_events` 是 append-only，当前没有删除接口。
 
 ## 为什么 Review 是核心

@@ -5,7 +5,7 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
 import type { Resource, ResourceSpec, Review, WhatIfResponse } from "../types";
-import { Waterline } from "../components/Waterline";
+import { CapacityBand } from "../components/CapacityBand";
 import { LevelPill, QualityText, StatusPill } from "../components/StatusPill";
 import { TrendChart } from "../components/TrendChart";
 import { ResourceForm } from "../components/ResourceForm";
@@ -151,7 +151,7 @@ export function ResourceDetail() {
           <span className="mono small muted">{formatWater(r.waterLevel)}</span>
         </div>
         <div className="card-body">
-          <Waterline value={r.waterLevel} level={r.level} threshold={r.threshold} size="lg" showValue={false} />
+          <CapacityBand value={r.waterLevel} level={r.level} threshold={r.threshold} size="lg" showValue={false} />
         </div>
       </section>
 

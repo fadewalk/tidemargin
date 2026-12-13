@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"waterline/internal/api"
-	"waterline/internal/config"
-	"waterline/internal/connector"
-	"waterline/internal/live"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/api"
+	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/live"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 func TestManagedAPI(t *testing.T) {
@@ -40,7 +40,7 @@ func TestManagedAPI(t *testing.T) {
 	defer upstream.Close()
 
 	ctx := context.Background()
-	st, err := store.Open(filepath.Join(t.TempDir(), "waterline.db"))
+	st, err := store.Open(filepath.Join(t.TempDir(), "tidemargin.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.5.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.6.0" {
 		t.Fatalf("health = %+v", health)
 	}
 

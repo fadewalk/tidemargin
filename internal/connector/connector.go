@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 // RangeQuery asks a source for one metric over a time window.

@@ -1,4 +1,4 @@
-// Package api exposes the read-only HTTP surface of Waterline.
+// Package api exposes the read-only HTTP surface of TideMargin.
 //
 // The API serves a consistent Dataset from a Provider (demo or live), so the
 // UI never renders half a page from one source and half from another.
@@ -13,15 +13,15 @@ import (
 	"strconv"
 	"strings"
 
-	"waterline/internal/auth"
-	"waterline/internal/capacity"
-	"waterline/internal/connector"
-	"waterline/internal/demo"
-	"waterline/internal/model"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/auth"
+	"github.com/fadewalk/tidemargin/internal/capacity"
+	"github.com/fadewalk/tidemargin/internal/connector"
+	"github.com/fadewalk/tidemargin/internal/demo"
+	"github.com/fadewalk/tidemargin/internal/model"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -344,36 +344,36 @@ func (s *Server) whatIf(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// metrics exposes Waterline's own view as Prometheus metrics. It is not the
+// metrics exposes TideMargin's own view as Prometheus metrics. It is not the
 // ingestion path; it lets a local Prometheus scrape the evaluator and makes
 // the system observable with the same convention it consumes.
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	ds := s.provider.Snapshot(r.Context())
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 
-	fmt.Fprintln(w, "# HELP waterline_resource_water_level Water level percentage of a capacity resource.")
-	fmt.Fprintln(w, "# TYPE waterline_resource_water_level gauge")
+	fmt.Fprintln(w, "# HELP tidemargin_resource_water_level Water level percentage of a capacity resource.")
+	fmt.Fprintln(w, "# TYPE tidemargin_resource_water_level gauge")
 	for _, res := range ds.Resources {
-		fmt.Fprintf(w, "waterline_resource_water_level{resource=\"%s\",domain=\"%s\",level=\"%s\",source=\"%s\"} %s\n",
+		fmt.Fprintf(w, "tidemargin_resource_water_level{resource=\"%s\",domain=\"%s\",level=\"%s\",source=\"%s\"} %s\n",
 			escapeLabel(res.ID), escapeLabel(string(res.Domain)), escapeLabel(string(res.Level)), escapeLabel(res.SourceID),
 			strconv.FormatFloat(res.WaterLevel, 'f', 1, 64))
 	}
-	fmt.Fprintln(w, "# HELP waterline_resource_headroom_days Days until the usable ceiling at current growth.")
-	fmt.Fprintln(w, "# TYPE waterline_resource_headroom_days gauge")
+	fmt.Fprintln(w, "# HELP tidemargin_resource_headroom_days Days until the usable ceiling at current growth.")
+	fmt.Fprintln(w, "# TYPE tidemargin_resource_headroom_days gauge")
 	for _, res := range ds.Resources {
-		fmt.Fprintf(w, "waterline_resource_headroom_days{resource=\"%s\",domain=\"%s\"} %d\n",
+		fmt.Fprintf(w, "tidemargin_resource_headroom_days{resource=\"%s\",domain=\"%s\"} %d\n",
 			escapeLabel(res.ID), escapeLabel(string(res.Domain)), res.HeadroomDays)
 	}
-	fmt.Fprintln(w, "# HELP waterline_resource_used Current P95 usage in the resource unit.")
-	fmt.Fprintln(w, "# TYPE waterline_resource_used gauge")
+	fmt.Fprintln(w, "# HELP tidemargin_resource_used Current P95 usage in the resource unit.")
+	fmt.Fprintln(w, "# TYPE tidemargin_resource_used gauge")
 	for _, res := range ds.Resources {
-		fmt.Fprintf(w, "waterline_resource_used{resource=\"%s\",unit=\"%s\"} %s\n",
+		fmt.Fprintf(w, "tidemargin_resource_used{resource=\"%s\",unit=\"%s\"} %s\n",
 			escapeLabel(res.ID), escapeLabel(res.Unit), strconv.FormatFloat(res.Used, 'f', 1, 64))
 	}
-	fmt.Fprintln(w, "# HELP waterline_resource_total Nameplate capacity in the resource unit.")
-	fmt.Fprintln(w, "# TYPE waterline_resource_total gauge")
+	fmt.Fprintln(w, "# HELP tidemargin_resource_total Nameplate capacity in the resource unit.")
+	fmt.Fprintln(w, "# TYPE tidemargin_resource_total gauge")
 	for _, res := range ds.Resources {
-		fmt.Fprintf(w, "waterline_resource_total{resource=\"%s\",unit=\"%s\"} %s\n",
+		fmt.Fprintf(w, "tidemargin_resource_total{resource=\"%s\",unit=\"%s\"} %s\n",
 			escapeLabel(res.ID), escapeLabel(res.Unit), strconv.FormatFloat(res.Total, 'f', 1, 64))
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"waterline/internal/model"
+	"github.com/fadewalk/tidemargin/internal/model"
 )
 
 func TestReviewWorkflow(t *testing.T) {

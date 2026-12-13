@@ -16,20 +16,20 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY web ./web
 COPY --from=web /app/web/dist ./web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /waterline ./cmd/waterline
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /tidemargin ./cmd/tidemargin
 
 # ---- runtime ----
 FROM alpine:3.20
-RUN addgroup -S waterline \
-    && adduser -S -G waterline waterline \
+RUN addgroup -S tidemargin \
+    && adduser -S -G tidemargin tidemargin \
     && mkdir -p /data \
-    && chown waterline:waterline /data \
+    && chown tidemargin:tidemargin /data \
     && apk add --no-cache ca-certificates
-COPY --from=build /waterline /usr/local/bin/waterline
+COPY --from=build /tidemargin /usr/local/bin/tidemargin
 COPY capacity.example.yaml /app/capacity.example.yaml
 WORKDIR /app
-ENV WATERLINE_DB=/data/waterline.db
+ENV TIDEMARGIN_DB=/data/tidemargin.db
 EXPOSE 8787
-USER waterline
+USER tidemargin
 VOLUME ["/data"]
-ENTRYPOINT ["/usr/local/bin/waterline"]
+ENTRYPOINT ["/usr/local/bin/tidemargin"]

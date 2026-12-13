@@ -1,7 +1,7 @@
-# Waterline 配置示例（v0.3）
+# TideMargin 配置示例（v0.3）
 #
 # 一份 YAML 描述：资源是什么、归谁、容量多大、指标从哪来。
-# 启动：waterline -config capacity.example.yaml
+# 启动：tidemargin -config capacity.example.yaml
 #
 # 资源可以只写清单（不绑定 source），此时水位为 unknown；接入指标后再参与评审。
 # 凭据只写环境变量名，不要把账号、Token 或密码写进仓库。
@@ -15,8 +15,8 @@ sources:
     url: http://127.0.0.1:9090
     timeout: 12s
     # 需要 Basic Auth 时取消注释，并在环境变量中提供值：
-    # usernameEnv: WATERLINE_PROM_USER
-    # passwordEnv: WATERLINE_PROM_PASSWORD
+    # usernameEnv: TIDEMARGIN_PROM_USER
+    # passwordEnv: TIDEMARGIN_PROM_PASSWORD
 
   # VictoriaMetrics 使用同一个只读查询协议；按需增加第二个 source：
   # - id: vm-archive
@@ -44,7 +44,7 @@ resources:
     tags: [tier-1, k8s]
     source: prometheus-local
     query: |
-      waterline_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="payments-api"}
+      tidemargin_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="payments-api"}
     window: 30d
     step: 1h
     threshold:
@@ -68,7 +68,7 @@ resources:
     tags: [tier-1, k8s]
     source: prometheus-local
     query: |
-      waterline_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="risk-scoring"}
+      tidemargin_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="risk-scoring"}
     window: 30d
     step: 1h
     threshold:
@@ -92,7 +92,7 @@ resources:
     tags: [k8s, shared]
     source: prometheus-local
     query: |
-      waterline_k8s_cluster_cpu_ratio{cluster="data-platform-k8s"}
+      tidemargin_k8s_cluster_cpu_ratio{cluster="data-platform-k8s"}
     window: 30d
     step: 1h
     threshold:
@@ -117,7 +117,7 @@ resources:
     tags: [tier-1, vm]
     source: prometheus-local
     query: |
-      waterline_vm_cpu_ratio{instance="vm-pay-core-01"}
+      tidemargin_vm_cpu_ratio{instance="vm-pay-core-01"}
     window: 30d
     step: 1h
     threshold:
@@ -142,7 +142,7 @@ resources:
     tags: [tier-1, redis]
     source: prometheus-local
     query: |
-      waterline_redis_memory_ratio{instance="redis-payments-cache"}
+      tidemargin_redis_memory_ratio{instance="redis-payments-cache"}
     window: 30d
     step: 1h
     threshold:
@@ -167,7 +167,7 @@ resources:
     tags: [tier-1, mysql]
     source: prometheus-local
     query: |
-      waterline_mysql_disk_ratio{cluster="mysql-payments-core"}
+      tidemargin_mysql_disk_ratio{cluster="mysql-payments-core"}
     window: 30d
     step: 1h
     threshold:
@@ -192,7 +192,7 @@ resources:
     tags: [storage, ceph]
     source: prometheus-local
     query: |
-      waterline_ceph_pool_ratio{cluster="ceph-prod",pool="cephfs"}
+      tidemargin_ceph_pool_ratio{cluster="ceph-prod",pool="cephfs"}
     window: 30d
     step: 1h
     threshold:

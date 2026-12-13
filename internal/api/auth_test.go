@@ -10,10 +10,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"waterline/internal/api"
-	"waterline/internal/auth"
-	"waterline/internal/demo"
-	"waterline/internal/store"
+	"github.com/fadewalk/tidemargin/internal/api"
+	"github.com/fadewalk/tidemargin/internal/auth"
+	"github.com/fadewalk/tidemargin/internal/demo"
+	"github.com/fadewalk/tidemargin/internal/store"
 )
 
 type authHarness struct {
