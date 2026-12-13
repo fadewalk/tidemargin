@@ -10,7 +10,7 @@
       "url": "https://github.com/fadewalk/tidemargin",
       "provider": "github",
       "link_mode": "web",
-      "revision": "016effcd213e510d630fc8adb0918afc3da17856"
+      "revision": "42d2df04bc904cb9ddf86f2ff6d313335de76db4"
     }
   },
   "layout": {
@@ -173,7 +173,7 @@
         {
           "path": "internal/tasks/tasks.go",
           "line": 46,
-          "end_line": 205
+          "end_line": 219
         },
         {
           "path": "internal/api/report_schedule.go",
@@ -191,7 +191,7 @@
         {
           "path": "internal/api/report.go",
           "line": 15,
-          "end_line": 190
+          "end_line": 222
         },
         {
           "path": "internal/store/reports.go",
