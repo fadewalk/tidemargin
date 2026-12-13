@@ -6,7 +6,6 @@ const site = 'https://fadewalk.github.io/tidemargin/'
 const zhTheme = {
   logo: '/logo.svg',
   siteTitle: 'TideMargin',
-  socialLinks: [{ icon: 'github', link: repo }],
   search: { provider: 'local' },
   editLink: {
     pattern: `${repo}/edit/main/docs/:path`,
@@ -72,7 +71,6 @@ const zhTheme = {
 const enTheme = {
   logo: '/logo.svg',
   siteTitle: 'TideMargin',
-  socialLinks: [{ icon: 'github', link: repo }],
   search: { provider: 'local' },
   editLink: {
     pattern: `${repo}/edit/main/docs/:path`,

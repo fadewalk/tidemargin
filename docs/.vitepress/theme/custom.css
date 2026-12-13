@@ -170,3 +170,6 @@ html[lang="en-US"] .VPHero .text {
   white-space: normal;
   max-width: 560px;
 }
+
+/* Language switching is a first-class nav item; hide the duplicate compact menu. */
+.VPNavBarTranslations { display: none !important; }
