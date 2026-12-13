@@ -1,5 +1,6 @@
 ---
 layout: home
+title: Capacity review, not another dashboard
 
 hero:
   name: TideMargin

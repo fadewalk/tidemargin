@@ -132,6 +132,8 @@ const enTheme = {
 }
 
 export default defineConfig({
+  title: 'TideMargin',
+  titleTemplate: ':title — TideMargin',
   base: '/tidemargin/',
   lastUpdated: true,
   sitemap: { hostname: site },
