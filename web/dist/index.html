@@ -3,16 +3,139 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#17251f" />
     <title>TideMargin · 容量水位</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #17251f;
+        --card: #20332a;
+        --line: #2c493c;
+        --text: #eef5f0;
+        --muted: #8da69c;
+        --accent: #5ed6c0;
+        --code: #f0be7c;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f4f3ed;
+          --card: #fffefa;
+          --line: #dfe5dd;
+          --text: #17231f;
+          --muted: #53645c;
+          --accent: #0f766e;
+          --code: #8a5310;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        line-height: 1.75;
+      }
+      main {
+        max-width: 700px;
+        margin: 13vh auto;
+        padding: 0 24px;
+      }
+      .mark {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 34px;
+      }
+      .mark svg { width: 42px; height: 42px; flex: none; }
+      .mark b {
+        display: block;
+        font-size: 14px;
+        letter-spacing: .16em;
+      }
+      .mark small {
+        display: block;
+        margin-top: 2px;
+        color: var(--muted);
+        font-size: 9px;
+        letter-spacing: .2em;
+      }
+      .eyebrow {
+        margin: 0 0 10px;
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .18em;
+      }
+      h1 {
+        margin: 0;
+        font-size: clamp(30px, 5vw, 42px);
+        line-height: 1.18;
+        letter-spacing: -.035em;
+      }
+      .lead {
+        margin: 14px 0 28px;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .card {
+        padding: 22px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+      }
+      .card p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+      pre {
+        margin: 0;
+        padding: 16px 18px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--bg) 55%, var(--card));
+        color: var(--code);
+        font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .note {
+        margin: 18px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      code {
+        color: var(--code);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+    </style>
   </head>
-  <body style="margin:0;background:#080b12;color:#e8eefc;font-family:ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif">
-    <main style="max-width:720px;margin:14vh auto;padding:0 24px;line-height:1.8">
-      <p style="color:#7c8db5;font-size:12px;letter-spacing:.18em">TIDEMARGIN · CAPACITY REVIEW</p>
-      <h1 style="font-size:32px;letter-spacing:-.03em">前端还没有构建</h1>
-      <p style="color:#a7b3cc">从源码启动时，请先在项目根目录执行：</p>
-      <pre style="padding:16px 18px;border:1px solid #1c2538;border-radius:10px;background:#0d1220;color:#9cc4ff;overflow:auto">make build
+  <body>
+    <main>
+      <div class="mark">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#1A8A7C" />
+              <stop offset="1" stop-color="#0B4A45" />
+            </linearGradient>
+          </defs>
+          <rect width="40" height="40" rx="11" fill="url(#g)" />
+          <path d="M10.8 12.2h18.4M20 12.6v12.6" fill="none" stroke="#F7F1E3" stroke-width="3.4" stroke-linecap="round" />
+          <path d="M11.6 27.4c2.8-2.2 5.6 2.2 8.4 0s5.6 2.2 8.4 0" fill="none" stroke="#F7F1E3" stroke-width="2.2" stroke-linecap="round" />
+          <circle cx="29.4" cy="10.6" r="2" fill="#F0BE7C" />
+        </svg>
+        <div>
+          <b>TIDEMARGIN</b>
+          <small>CAPACITY REVIEW</small>
+        </div>
+      </div>
+
+      <p class="eyebrow">SOURCE CHECKOUT</p>
+      <h1>前端还没有构建</h1>
+      <p class="lead">这是源码仓库里的占位页。构建一次，就能得到完整的容量评审控制台。</p>
+
+      <div class="card">
+        <p>在项目根目录执行：</p>
+        <pre>make build
 ./bin/tidemargin</pre>
-      <p style="color:#7c8db5;font-size:13px">或者只构建前端：<code style="color:#9cc4ff">cd web &amp;&amp; npm ci &amp;&amp; npm run build</code>。Docker 镜像会在构建阶段完成前端构建。</p>
+        <p class="note">只构建前端：<code>cd web &amp;&amp; npm ci &amp;&amp; npm run build</code>。Docker 镜像会在构建阶段自动完成。</p>
+      </div>
     </main>
   </body>
 </html>

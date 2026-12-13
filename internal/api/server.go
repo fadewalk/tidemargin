@@ -21,7 +21,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/store"
 )
 
-const Version = "0.6.0"
+const Version = "0.6.1"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
