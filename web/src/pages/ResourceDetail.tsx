@@ -4,7 +4,7 @@ import { ArrowLeft, Beaker, ClipboardCopy, GitPullRequest, Pencil } from "lucide
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
-import type { Resource, ResourceSpec, Review, WhatIfResponse } from "../types";
+import type { Resource, ResourceSpec, Review, SnapshotHistory, WhatIfResponse } from "../types";
 import { CapacityBand } from "../components/CapacityBand";
 import { LevelPill, QualityText, StatusPill } from "../components/StatusPill";
 import { TrendChart } from "../components/TrendChart";
@@ -27,6 +27,7 @@ export function ResourceDetail() {
   const [spec, setSpec] = useState<ResourceSpec | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [history, setHistory] = useState<SnapshotHistory | null>(null);
   const [addCapacity, setAddCapacity] = useState(0);
   const [loadGrowth, setLoadGrowth] = useState(0);
   const [sim, setSim] = useState<WhatIfResponse | null>(null);
@@ -37,8 +38,10 @@ export function ResourceDetail() {
     setSim(null);
     setAddCapacity(0);
     setLoadGrowth(0);
+    setHistory(null);
     api.resource(id).then(setResource).catch(() => setResource(null));
     api.resourceSpec(id).then(setSpec).catch(() => setSpec(null));
+    api.resourceSnapshots(id).then(setHistory).catch(() => setHistory(null));
     api.reviews().then(setReviews).catch(() => setReviews([]));
   }, [id]);
 
@@ -159,8 +162,8 @@ export function ResourceDetail() {
         <section className="card">
           <div className="card-head">
             <div>
-              <div className="card-title">水位趋势 · 30 天 + 14 天预测</div>
-              <div className="card-sub">P95 实线；虚线是按当前增速的外推，不是承诺</div>
+              <div className="card-title">水位趋势 · 历史 + 14 天预测</div>
+              <div className="card-sub">P95 实线；历史点来自每日快照，虚线是按当前增速的外推，不是承诺</div>
             </div>
           </div>
           <div className="card-body">
@@ -271,6 +274,56 @@ export function ResourceDetail() {
           </section>
         </div>
       </div>
+
+      <section className="card section-gap">
+        <div className="card-head">
+          <div>
+            <div className="card-title">历史快照</div>
+            <div className="card-sub">
+              每日一个聚合点 · 保留 {history?.retentionDays ?? 90} 天 · 证据不因数据源抖动而消失
+            </div>
+          </div>
+          <span className="mono small muted">{history?.count ?? 0} 条</span>
+        </div>
+        <div className="card-body">
+          {history && history.points.length > 0 ? (
+            <>
+              <div style={{ overflowX: "auto" }}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>日期</th>
+                      <th>P95 水位</th>
+                      <th>峰值</th>
+                      <th>判定</th>
+                      <th>数据质量</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.points.slice(-8).reverse().map((p) => (
+                      <tr key={p.date}>
+                        <td className="mono">{p.date}</td>
+                        <td className="mono">{formatWater(p.p95)}</td>
+                        <td className="mono muted">{formatWater(p.max)}</td>
+                        <td><LevelPill level={p.level} /></td>
+                        <td><QualityText quality={p.dataQuality} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="small muted-2" style={{ marginTop: 10 }}>
+                显示最近 8 条 · {history.firstDate} 至 {history.lastDate}
+              </div>
+            </>
+          ) : (
+            <div className="empty">
+              <div className="empty-title">还没有历史快照</div>
+              <div>资源绑定指标后，采集器会按天写入聚合快照；当前页面仍会显示数据源返回的 30 天序列。</div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <section className="card section-gap">
         <div className="card-head">

@@ -24,6 +24,10 @@ type refreshSetter interface {
 	SetRefresh(time.Duration)
 }
 
+type snapshotRetentionSetter interface {
+	SetSnapshotRetention(int)
+}
+
 type reloader interface {
 	Reload() error
 }
@@ -389,6 +393,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if setter, ok := s.provider.(refreshSetter); ok {
 		setter.SetRefresh(time.Duration(saved.RefreshSeconds) * time.Second)
+	}
+	if setter, ok := s.provider.(snapshotRetentionSetter); ok {
+		setter.SetSnapshotRetention(saved.RetentionDays)
 	}
 	writeJSON(w, http.StatusOK, saved)
 }

@@ -90,6 +90,35 @@ type Resource struct {
 	Evidence     Evidence  `json:"evidence"`
 }
 
+// ResourceSnapshot is one daily aggregation of a resource. It exists so a
+// capacity conclusion can be compared with yesterday's conclusion without
+// replaying a 30-day Prometheus query, and so history survives a source
+// outage. One row per resource per day; the collector upserts.
+type ResourceSnapshot struct {
+	ResourceID   string  `json:"resourceId"`
+	Date         string  `json:"date"`
+	P95          float64 `json:"p95"`
+	Max          float64 `json:"max"`
+	Used         float64 `json:"used"`
+	Total        float64 `json:"total"`
+	Allocated    float64 `json:"allocated"`
+	WaterLevel   float64 `json:"waterLevel"`
+	Level        Level   `json:"level"`
+	HeadroomDays int     `json:"headroomDays"`
+	DataQuality  string  `json:"dataQuality"`
+	RecordedAt   string  `json:"recordedAt"`
+}
+
+// SnapshotHistory is the bounded read model for the resource detail page.
+type SnapshotHistory struct {
+	ResourceID    string             `json:"resourceId"`
+	RetentionDays int                `json:"retentionDays"`
+	Count         int                `json:"count"`
+	FirstDate     string             `json:"firstDate"`
+	LastDate      string             `json:"lastDate"`
+	Points        []ResourceSnapshot `json:"points"`
+}
+
 // Impact is the decision delta a review proposes.
 type Impact struct {
 	CostDelta  string `json:"costDelta"`

@@ -32,7 +32,7 @@ TideMargin 的判断是：**预测是商品，评审不是。** 产品重心放�
   <img alt="TideMargin architecture: React SPA, Go API, auth and RBAC, review workflow, SQLite, connector registry, Prometheus" src="docs/public/architecture-light.svg" width="720">
 </picture>
 
-单二进制、前端内嵌、SQLite 起步。指标留在 Prometheus / VictoriaMetrics，TideMargin 保存资源目录、评审、用户与审计；连接器由服务端 Descriptor 描述，前端动态渲染配置表单。
+单二进制、前端内嵌、SQLite 起步。指标留在 Prometheus / VictoriaMetrics，TideMargin 保存资源目录、每日快照、评审、用户与审计；连接器由服务端 Descriptor 描述，前端动态渲染配置表单。
 
 也可以打开[交互式架构图](https://fadewalk.github.io/tidemargin/architecture-explorer.html)，查看组件、依赖与源码证据。
 
@@ -48,6 +48,7 @@ TideMargin 的判断是：**预测是商品，评审不是。** 产品重心放�
 ## 当前能力
 
 - **容量模型**：CPU、内存、磁盘、Redis、MySQL、Ceph、GPU、MQ、对象存储和自定义域。
+- **历史快照**：每日聚合写入 SQLite，保留策略生效；趋势与预测使用历史数据，数据源抖动不丢证据。
 - **接入方式**：Prometheus / VictoriaMetrics 多源；SQLite 资源目录；Connector Registry 预留 K8s、CMDB、云监控、ITSM。
 - **评审闭环**：`draft → pending → approved / rejected → executed`，状态变更落审计。
 - **身份权限**：本地账号、LDAP / AD、HttpOnly 会话、`admin / editor / viewer` RBAC、用户与审计管理。

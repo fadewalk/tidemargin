@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.6.2" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.7.0" {
 		t.Fatalf("health = %+v", health)
 	}
 
@@ -103,13 +103,33 @@ func TestManagedAPI(t *testing.T) {
 		t.Fatalf("inventory source should be unmanaged: %+v", connections[1])
 	}
 
+	today := time.Now().UTC().Format("2006-01-02")
+	if err := st.SaveResourceSnapshots(ctx, []model.ResourceSnapshot{{
+		ResourceID: "api", Date: today, P95: 72, Max: 78, Used: 72, Total: 100,
+		Allocated: 60, WaterLevel: 72, Level: model.LevelNormal, DataQuality: "good",
+		RecordedAt: time.Now().UTC().Format(time.RFC3339),
+	}}, 90); err != nil {
+		t.Fatal(err)
+	}
+	var history model.SnapshotHistory
+	doJSON(t, srv.URL+"/api/resources/api/snapshots?days=90", http.MethodGet, nil, http.StatusOK, &history)
+	if history.ResourceID != "api" || history.Count != 1 || history.Points[0].P95 != 72 {
+		t.Fatalf("snapshot history = %+v", history)
+	}
+
 	var settings model.Settings
 	doJSON(t, srv.URL+"/api/settings", http.MethodGet, nil, http.StatusOK, &settings)
 	settings.OrgName = "新组织"
 	settings.RefreshSeconds = 45
+	settings.RetentionDays = 30
 	doJSON(t, srv.URL+"/api/settings", http.MethodPut, settings, http.StatusOK, &settings)
-	if settings.OrgName != "新组织" || settings.RefreshSeconds != 45 {
+	if settings.OrgName != "新组织" || settings.RefreshSeconds != 45 || settings.RetentionDays != 30 {
 		t.Fatalf("saved settings = %+v", settings)
+	}
+	var retained model.SnapshotHistory
+	doJSON(t, srv.URL+"/api/resources/api/snapshots", http.MethodGet, nil, http.StatusOK, &retained)
+	if retained.RetentionDays != 30 {
+		t.Fatalf("retention did not follow settings: %+v", retained)
 	}
 
 	// A new source is validated, persisted and immediately visible.

@@ -161,16 +161,25 @@ type InventoryConnector interface {
 - 结果按 UTC 天聚合 P95/Max，并记录 `samples / expected` 作为数据质量。
 - 详见 [数据源与连接器](data-sources.md)。
 
-## v0.6 方向
+## v0.7 运营化
 
-### 历史快照与保留
+### 历史快照与保留（已落地）
 
-评审已经持久化。下一步是让水位也有历史：
+水位不再只活在数据源的 30 天窗口里：
 
-- `resource_snapshots`：按日水位、证据、数据质量，支撑趋势与保留策略。
-- `tasks`：每日 02:00 聚合前一天数据；幂等键 `(resource_id, date)` + upsert。
-- `settings.retentionDays` 真正驱动清理任务，而不是只保存值。
+- `resource_snapshots`：每个资源每天一条 P95 / Max / 用量 / 水位 / 判定 / 数据质量，主键 `(resource_id, date)`。
+- 采集器在成功查询后 upsert 当天及窗口内的日点；同一个事务按 `settings.retentionDays` 清理过期日期，重复刷新不会重复计数。
+- 读取时把持久化快照与实时序列合并，再重算增速、预测和余量天数；资源详情页展示最近 8 条快照和完整保留范围。
+- 数据源暂时不可用时，历史证据保留在 `series` 中，但当前水位保持 `unknown`，不会把旧值当作现状。
+- `GET /api/resources/{id}/snapshots?days=` 提供逐日历史，供周报和外部审计复用。
+
+![资源详情的历史快照与证据链](/screenshots/resource-detail.png)
+
+### 下一步
+
+- `tasks`：每日 02:00 聚合前一天数据；失败重试、补采、任务状态。
 - 周报：周一 08:00 生成，输出 Markdown/HTML，推送飞书/Slack。
+- PostgreSQL store 与 Helm chart，支撑多实例部署。
 
 ### 接入顺序
 

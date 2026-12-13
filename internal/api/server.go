@@ -21,7 +21,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/store"
 )
 
-const Version = "0.6.2"
+const Version = "0.7.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -79,6 +79,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/overview", s.require(auth.PermView, s.overview))
 	mux.Handle("GET /api/resources", s.require(auth.PermView, s.resources))
 	mux.Handle("GET /api/resources/{id}", s.require(auth.PermView, s.resource))
+	mux.Handle("GET /api/resources/{id}/snapshots", s.require(auth.PermView, s.resourceSnapshots))
 	mux.Handle("GET /api/reviews", s.require(auth.PermView, s.reviews))
 	mux.Handle("GET /api/reviews/{id}", s.require(auth.PermView, s.review))
 	mux.Handle("POST /api/reviews", s.require(auth.PermWriteReviews, s.createReview))
@@ -174,6 +175,46 @@ func (s *Server) resource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, http.StatusNotFound, "resource not found")
+}
+
+func (s *Server) resourceSnapshots(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "snapshots require the SQLite store")
+		return
+	}
+	id := r.PathValue("id")
+	days := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 {
+			writeError(w, http.StatusBadRequest, "days must be a positive integer")
+			return
+		}
+		days = parsed
+	}
+	retention := 90
+	if settings, err := s.store.GetSettings(r.Context()); err == nil && settings.RetentionDays > 0 {
+		retention = settings.RetentionDays
+	}
+	if days == 0 {
+		days = retention
+	}
+	if days > 3650 {
+		days = 3650
+	}
+	points, err := s.store.ListResourceSnapshots(r.Context(), id, days)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	history := model.SnapshotHistory{
+		ResourceID: id, RetentionDays: retention, Count: len(points), Points: points,
+	}
+	if len(points) > 0 {
+		history.FirstDate = points[0].Date
+		history.LastDate = points[len(points)-1].Date
+	}
+	writeJSON(w, http.StatusOK, history)
 }
 
 func (s *Server) reviews(w http.ResponseWriter, r *http.Request) {

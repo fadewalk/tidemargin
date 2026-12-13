@@ -60,6 +60,30 @@ export interface Resource {
   evidence: Evidence;
 }
 
+export interface ResourceSnapshot {
+  resourceId: string;
+  date: string;
+  p95: number;
+  max: number;
+  used: number;
+  total: number;
+  allocated: number;
+  waterLevel: number;
+  level: Level;
+  headroomDays: number;
+  dataQuality: "good" | "partial" | "stale" | "unknown";
+  recordedAt: string;
+}
+
+export interface SnapshotHistory {
+  resourceId: string;
+  retentionDays: number;
+  count: number;
+  firstDate: string;
+  lastDate: string;
+  points: ResourceSnapshot[];
+}
+
 export interface ReviewInput {
   title: string;
   summary: string;

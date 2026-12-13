@@ -9,6 +9,7 @@ import type {
   Report,
   Resource,
   ResourceSpec,
+  SnapshotHistory,
   Review,
   Settings,
   SourceConfig,
@@ -71,6 +72,8 @@ export const api = {
   overview: () => get<Overview>("/api/overview"),
   resources: (params = "") => get<Resource[]>(`/api/resources${params}`),
   resource: (id: string) => get<Resource>(`/api/resources/${encodeURIComponent(id)}`),
+  resourceSnapshots: (id: string, days = 0) =>
+    get<SnapshotHistory>(`/api/resources/${encodeURIComponent(id)}/snapshots${days > 0 ? `?days=${days}` : ""}`),
   reviews: (params = "") => get<Review[]>(`/api/reviews${params}`),
   review: (id: string) => get<Review>(`/api/reviews/${encodeURIComponent(id)}`),
   createReview: (body: ReviewInput) => send<Review>("/api/reviews", "POST", body),

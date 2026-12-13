@@ -197,3 +197,47 @@ func TestConfigToPrometheusEndToEnd(t *testing.T) {
 		t.Fatalf("resource = %+v, evidence = %+v", r, r.Evidence)
 	}
 }
+
+type fakeSnapshotSink struct {
+	saved   []model.ResourceSnapshot
+	history map[string][]model.ResourceSnapshot
+}
+
+func (f *fakeSnapshotSink) SaveResourceSnapshots(_ context.Context, points []model.ResourceSnapshot, _ int) error {
+	f.saved = append(f.saved, points...)
+	return nil
+}
+
+func (f *fakeSnapshotSink) ListSnapshotSeries(_ context.Context, _ int) (map[string][]model.ResourceSnapshot, error) {
+	return f.history, nil
+}
+
+func TestProviderPersistsAndMergesSnapshotHistory(t *testing.T) {
+	sink := &fakeSnapshotSink{history: map[string][]model.ResourceSnapshot{
+		"a": {{
+			ResourceID: "a", Date: time.Now().UTC().AddDate(0, 0, -60).Format("2006-01-02"),
+			P95: 40, Max: 44, Total: 100, Used: 40, WaterLevel: 40,
+			Level: model.LevelNormal, DataQuality: "good",
+		}},
+	}}
+	p := NewWithSources(
+		[]model.Resource{testResource("a")}, nil,
+		[]Source{{ID: "prom", Kind: "prometheus", Conn: fakeConnector{id: "prom", result: testResult(82)}, Bindings: []Binding{{ResourceID: "a", Query: "q-a"}}}},
+		time.Minute, false,
+	)
+	p.SetSnapshotSink(sink, 90)
+	ds := p.Snapshot(context.Background())
+	if len(sink.saved) < 2 {
+		t.Fatalf("saved snapshots = %d, want at least the two query points", len(sink.saved))
+	}
+	r := ds.Resources[0]
+	if len(r.Series) != 3 {
+		t.Fatalf("merged series = %d, want 3: %+v", len(r.Series), r.Series)
+	}
+	if r.Series[0].P95 != 40 {
+		t.Fatalf("old snapshot was not prepended: %+v", r.Series)
+	}
+	if r.WaterLevel != 82 || r.Level != model.LevelHigh {
+		t.Fatalf("recompute changed the current result: %+v", r)
+	}
+}

@@ -34,10 +34,13 @@ Sessions last 12 hours, or 7 days with `remember: true`.
 | GET | `/api/overview` | `view` | KPIs, heatmap, top risks, pending reviews, reclaim |
 | GET | `/api/resources?domain=&level=&q=` | `view` | filter the resource list |
 | GET | `/api/resources/{id}` | `view` | series, forecast and evidence for one resource |
+| GET | `/api/resources/{id}/snapshots?days=90` | `view` | daily snapshots, retention and date range |
 | GET | `/api/report` | `view` | weekly capacity report |
 | POST | `/api/what-if` | `view` | scale / growth scenario |
 
 `headroomDays` is an estimate derived from P95 level, daily growth and safety margin, not an SLA guarantee. `evidence` keeps the query, window, step, sample coverage and computation time.
+
+`/api/resources/{id}/snapshots` uses the instance retention setting when `days` is omitted; `points` are ordered by date. The collector upserts one row per resource per day, so repeated refreshes do not duplicate history.
 
 ## Reviews
 

@@ -26,6 +26,9 @@ features:
   - icon: 🔍
     title: Evidence you can replay
     details: Every conclusion carries its query, window, step, sample coverage and thresholds.
+  - icon: 🗂️
+    title: Snapshots that persist
+    details: Daily aggregates land in resource_snapshots, retention is enforced, and trend/forecast use history even when a source goes stale.
   - icon: ✅
     title: Review loop
     details: Scale, reclaim and migrate through draft → pending → approved / rejected → executed, with a complete timeline.

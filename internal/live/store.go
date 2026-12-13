@@ -24,6 +24,11 @@ func NewFromStore(st *store.Store, reg *connector.Registry, refresh time.Duratio
 	p := NewWithSources(nil, nil, nil, refresh, false)
 	p.SetInventoryDescriptor("inventory", "资源目录（内置库）",
 		"资源清单、归属与阈值来自 SQLite；未绑定指标的资源水位为未知。")
+	retention := 90
+	if settings, err := st.GetSettings(context.Background()); err == nil {
+		retention = settings.RetentionDays
+	}
+	p.SetSnapshotSink(st, retention)
 	p.SetLoader(func() (SnapshotSpec, error) {
 		return loadFromStore(st, reg)
 	})

@@ -165,6 +165,22 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status)`,
 		`CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at)`,
+		`CREATE TABLE IF NOT EXISTS resource_snapshots (
+			resource_id TEXT NOT NULL,
+			date TEXT NOT NULL,
+			p95 REAL NOT NULL,
+			max REAL NOT NULL,
+			used REAL NOT NULL DEFAULT 0,
+			total REAL NOT NULL DEFAULT 0,
+			allocated REAL NOT NULL DEFAULT 0,
+			water_level REAL NOT NULL DEFAULT 0,
+			level TEXT NOT NULL DEFAULT 'unknown',
+			headroom_days INTEGER NOT NULL DEFAULT 0,
+			data_quality TEXT NOT NULL DEFAULT '',
+			recorded_at TEXT NOT NULL,
+			PRIMARY KEY(resource_id, date)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_resource_snapshots_date ON resource_snapshots(date)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -387,7 +403,125 @@ func (s *Store) DeleteResourceSpec(ctx context.Context, id string) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM resource_snapshots WHERE resource_id = ?`, id); err != nil {
+		return err
+	}
 	return nil
+}
+
+// SaveResourceSnapshots upserts daily snapshot rows in one transaction and
+// applies retention in the same transaction. The collector calls this after a
+// successful read; a failed read never overwrites a good historical row.
+func (s *Store) SaveResourceSnapshots(ctx context.Context, points []model.ResourceSnapshot, retentionDays int) error {
+	if retentionDays <= 0 {
+		retentionDays = 90
+	}
+	if retentionDays > 3650 {
+		retentionDays = 3650
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO resource_snapshots
+		(resource_id, date, p95, max, used, total, allocated, water_level, level, headroom_days, data_quality, recorded_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(resource_id, date) DO UPDATE SET
+			p95 = excluded.p95, max = excluded.max,
+			used = ROUND(resource_snapshots.total * excluded.p95 / 100.0, 1),
+			water_level = excluded.water_level, level = excluded.level,
+			headroom_days = excluded.headroom_days, data_quality = excluded.data_quality,
+			recorded_at = excluded.recorded_at`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, p := range points {
+		if p.ResourceID == "" || p.Date == "" {
+			continue
+		}
+		level := p.Level
+		if level == "" {
+			level = model.LevelUnknown
+		}
+		recordedAt := p.RecordedAt
+		if recordedAt == "" {
+			recordedAt = time.Now().UTC().Format(time.RFC3339)
+		}
+		if _, err := stmt.ExecContext(ctx, p.ResourceID, p.Date, p.P95, p.Max, p.Used, p.Total, p.Allocated,
+			p.WaterLevel, string(level), p.HeadroomDays, p.DataQuality, recordedAt); err != nil {
+			return err
+		}
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays).Format("2006-01-02")
+	if _, err := tx.ExecContext(ctx, `DELETE FROM resource_snapshots WHERE date < ?`, cutoff); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ListResourceSnapshots returns daily rows in chronological order. The
+// retention window is applied by the caller; this method only bounds the read.
+// ListSnapshotSeries returns all snapshots in the retention window in one
+// query, grouped by resource. The collector uses this to avoid one query per
+// resource on every refresh.
+func (s *Store) ListSnapshotSeries(ctx context.Context, days int) (map[string][]model.ResourceSnapshot, error) {
+	if days <= 0 {
+		days = 90
+	}
+	if days > 3650 {
+		days = 3650
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02")
+	rows, err := s.db.QueryContext(ctx, `SELECT resource_id, date, p95, max, used, total, allocated,
+		water_level, level, headroom_days, data_quality, recorded_at
+		FROM resource_snapshots WHERE date >= ? ORDER BY resource_id, date`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string][]model.ResourceSnapshot)
+	for rows.Next() {
+		var p model.ResourceSnapshot
+		var level string
+		if err := rows.Scan(&p.ResourceID, &p.Date, &p.P95, &p.Max, &p.Used, &p.Total, &p.Allocated,
+			&p.WaterLevel, &level, &p.HeadroomDays, &p.DataQuality, &p.RecordedAt); err != nil {
+			return nil, err
+		}
+		p.Level = model.Level(level)
+		out[p.ResourceID] = append(out[p.ResourceID], p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListResourceSnapshots(ctx context.Context, resourceID string, days int) ([]model.ResourceSnapshot, error) {
+	if days <= 0 {
+		days = 90
+	}
+	if days > 3650 {
+		days = 3650
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -days).Format("2006-01-02")
+	rows, err := s.db.QueryContext(ctx, `SELECT resource_id, date, p95, max, used, total, allocated,
+		water_level, level, headroom_days, data_quality, recorded_at
+		FROM resource_snapshots WHERE resource_id = ? AND date >= ? ORDER BY date`, resourceID, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.ResourceSnapshot, 0)
+	for rows.Next() {
+		var p model.ResourceSnapshot
+		var level string
+		if err := rows.Scan(&p.ResourceID, &p.Date, &p.P95, &p.Max, &p.Used, &p.Total, &p.Allocated,
+			&p.WaterLevel, &level, &p.HeadroomDays, &p.DataQuality, &p.RecordedAt); err != nil {
+			return nil, err
+		}
+		p.Level = model.Level(level)
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {

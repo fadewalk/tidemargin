@@ -32,10 +32,23 @@
 | `threshold` | low / high / targetHeadroomDays |
 | `safetyMargin` | 可用容量比例，默认 0.9，可按资源覆盖 |
 | `evidence` | query / window / step / samples / computedAt |
-| `series` | 最近 30 天日聚合 P95 / max |
+| `series` | 实时查询窗口的日聚合 P95 / max，读取时会与持久化快照合并 |
 | `forecast` | 未来 14 天外推（虚线，不是承诺） |
 | `sourceId` | 该资源的指标来自哪个数据源；合成数据为 `demo` |
 | `sourceKind` | `prometheus` / `victoriametrics` / `synthetic` / `inventory` / `k8s` / `cmdb` … |
+
+### ResourceSnapshot
+
+每日一条，主键 `(resource_id, date)`。快照是趋势、预测和周报的共同证据，不依赖数据源当前是否在线。
+
+| 字段 | 说明 |
+|---|---|
+| `resourceId` / `date` | 资源与 UTC 日期 |
+| `p95` / `max` | 当日 P95 与峰值水位 |
+| `used` / `total` / `allocated` | 采集时的用量与容量口径 |
+| `waterLevel` / `level` | 快照时的水位与 low / normal / high 判定 |
+| `dataQuality` | 快照采集时的 good / partial / stale |
+| `recordedAt` | 写入时间 |
 
 ### Review
 

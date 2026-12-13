@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fadewalk/tidemargin/internal/config"
 	"github.com/fadewalk/tidemargin/internal/model"
@@ -131,5 +132,56 @@ func TestValidationRejectsBrokenDefinitions(t *testing.T) {
 	}
 	if err := ValidateSettings(model.Settings{OrgName: "", RefreshSeconds: 30, DefaultTheme: "dark", RetentionDays: 90, DefaultHeadroom: 30}); err == nil {
 		t.Fatal("expected empty org name to fail")
+	}
+}
+
+func TestResourceSnapshotsRetentionAndUpsert(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().UTC()
+	oldDate := now.AddDate(0, 0, -90).Format("2006-01-02")
+	recentDate := now.AddDate(0, 0, -1).Format("2006-01-02")
+	today := now.Format("2006-01-02")
+	points := []model.ResourceSnapshot{
+		{ResourceID: "r1", Date: oldDate, P95: 31, Max: 40, Total: 100, Used: 31, WaterLevel: 31, Level: model.LevelLow, DataQuality: "good"},
+		{ResourceID: "r1", Date: recentDate, P95: 61, Max: 70, Total: 100, Used: 61, WaterLevel: 61, Level: model.LevelNormal, DataQuality: "good"},
+		{ResourceID: "r1", Date: today, P95: 64, Max: 72, Total: 100, Used: 64, WaterLevel: 64, Level: model.LevelNormal, DataQuality: "good"},
+	}
+	if err := st.SaveResourceSnapshots(ctx, points, 30); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ListResourceSnapshots(ctx, "r1", 365)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Date != recentDate || got[1].Date != today {
+		t.Fatalf("retention result = %+v", got)
+	}
+	series, err := st.ListSnapshotSeries(ctx, 365)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series["r1"]) != 2 {
+		t.Fatalf("batch snapshot series = %+v", series)
+	}
+
+	points[1].P95 = 99
+	points[1].WaterLevel = 99
+	points[1].Level = model.LevelHigh
+	points[1].Total = 200
+	if err := st.SaveResourceSnapshots(ctx, points[1:2], 30); err != nil {
+		t.Fatal(err)
+	}
+	got, err = st.ListResourceSnapshots(ctx, "r1", 365)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].P95 != 99 || got[0].Level != model.LevelHigh || got[0].Total != 100 {
+		t.Fatalf("upsert result should keep capacity basis = %+v", got)
 	}
 }

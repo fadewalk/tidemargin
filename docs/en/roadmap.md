@@ -9,12 +9,12 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 - **Management console**: overview, resources, reviews, weekly report, sources, settings, light and dark themes.
 - **Identity**: local accounts, LDAP / AD, sessions, RBAC, user management, audit.
 - **Review workflow**: persistent drafts, submit, approve/reject, execute, withdraw/reopen, timeline.
+- **Daily snapshots**: per-resource P95/Max water level, retention enforcement, history-aware trend and forecast, and a resource history table.
 
 ## Next
 
 ### Operational depth
 
-- Historical resource snapshots and retention enforcement.
 - Scheduled weekly report delivery (Feishu / Slack / email).
 - PostgreSQL store implementation for multi-instance deployments.
 - Helm chart and Kubernetes manifests.

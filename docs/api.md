@@ -44,6 +44,7 @@ curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
 | GET | `/api/overview` | `view` | KPI、热力图、高风险、待决策、可回收 |
 | GET | `/api/resources?domain=&level=&q=` | `view` | 资源列表，可按域、水位、关键字过滤 |
 | GET | `/api/resources/{id}` | `view` | 资源详情，含 series / forecast / evidence |
+| GET | `/api/resources/{id}/snapshots?days=90` | `view` | 每日容量快照、保留天数与首末日期 |
 | GET | `/api/report` | `view` | 周报 |
 | POST | `/api/what-if` | `view` | 扩容 / 增长沙盘 |
 
@@ -52,6 +53,8 @@ curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level
 ```
 
 `headroomDays` 是由 P95 水位、日均增速和安全余量推导的估算值，不是 SLA 承诺。`evidence` 保留查询、窗口、步长、样本覆盖和计算时间，便于复算。
+
+`/api/resources/{id}/snapshots` 不传 `days` 时使用实例设置里的保留天数；返回的 `points` 按日期升序。快照由采集器在成功查询后写入，重复刷新会覆盖同一天，不会重复计数。
 
 ## 评审
 

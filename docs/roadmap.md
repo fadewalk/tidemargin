@@ -77,10 +77,10 @@
 - 3 个外部团队部署，至少 1 个团队连续用 4 周（待社区验证）。
 - 有 5 个以上外部 issue 被处理（待社区验证）。
 
-## M4 · 可运营（v0.6，下一阶段）
+## M4 · 可运营（v0.7，进行中）
 
-- `resource_snapshots`：每日聚合、保留策略真正生效、趋势与预测用历史数据。
-- `tasks`：每日快照任务、失败重试、任务状态。
+- [x] `resource_snapshots`：每日聚合、保留策略生效、趋势与预测使用历史数据。
+- [ ] `tasks`：每日快照任务、失败重试、任务状态与补采。
 - 周报导出 Markdown/HTML，推送飞书/Slack。
 - PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
 - LDAP group → role 映射、审批组、OIDC / SSO。

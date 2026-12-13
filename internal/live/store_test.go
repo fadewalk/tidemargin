@@ -133,8 +133,8 @@ func TestManagedProviderReloadsSQLiteCatalog(t *testing.T) {
 	ds = p.Snapshot(ctx)
 	for _, r := range ds.Resources {
 		if r.ID == "api" {
-			if r.SourceKind != "inventory" || r.Level != model.LevelUnknown || len(r.Series) != 0 {
-				t.Fatalf("detached resource = %+v", r)
+			if r.SourceKind != "inventory" || r.Level != model.LevelUnknown || len(r.Series) == 0 {
+				t.Fatalf("detached resource should keep historical evidence but stay unknown = %+v", r)
 			}
 			if r.SourceID != "" {
 				t.Fatalf("detached source id = %q", r.SourceID)

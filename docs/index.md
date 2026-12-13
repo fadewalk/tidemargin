@@ -26,6 +26,9 @@ features:
   - icon: 🔍
     title: 证据可复算
     details: 每个结论保留查询、窗口、步长、样本覆盖和阈值，能回到原始指标核对。
+  - icon: 🗂️
+    title: 快照留证
+    details: 每日聚合写入 resource_snapshots，保留策略生效；趋势与预测使用历史数据，数据源抖动不丢证据。
   - icon: ✅
     title: 评审闭环
     details: 扩容、回收、迁移走 draft → pending → approved / rejected → executed，全程留痕。

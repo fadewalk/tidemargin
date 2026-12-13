@@ -7,8 +7,10 @@ package live
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -36,6 +38,14 @@ type Source struct {
 	Bindings     []Binding
 }
 
+// SnapshotSink is the narrow persistence seam used by the collector. It is
+// deliberately an interface so the live package does not depend on SQLite and
+// tests can provide an in-memory implementation.
+type SnapshotSink interface {
+	SaveResourceSnapshots(ctx context.Context, points []model.ResourceSnapshot, retentionDays int) error
+	ListSnapshotSeries(ctx context.Context, days int) (map[string][]model.ResourceSnapshot, error)
+}
+
 // Provider collects one consistent snapshot and caches it briefly. A page
 // render must not trigger N independent queries with different evaluation
 // times.
@@ -49,6 +59,9 @@ type Provider struct {
 	inventoryName string
 	inventoryNote string
 	loader        func() (SnapshotSpec, error)
+
+	snapshots     SnapshotSink
+	retentionDays int
 
 	mu       sync.Mutex
 	cached   *model.Dataset
@@ -107,7 +120,7 @@ func NewWithSources(base []model.Resource, reviews []model.Review, sources []Sou
 		clean = append(clean, s)
 	}
 	return &Provider{
-		sources: clean, refresh: refresh,
+		sources: clean, refresh: refresh, retentionDays: 90,
 		base: cloneResources(base), reviews: append([]model.Review(nil), reviews...),
 		demoInventory: demoInventory,
 		inventoryID:   "config", inventoryName: "资源目录",
@@ -150,6 +163,28 @@ func (p *Provider) SetRefresh(d time.Duration) {
 	p.refresh = d
 	p.cached = nil
 	p.cachedAt = time.Time{}
+}
+
+// SetSnapshotSink enables daily snapshot persistence and defines the read
+// window used for the resource history chart.
+func (p *Provider) SetSnapshotSink(sink SnapshotSink, retentionDays int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if retentionDays <= 0 {
+		retentionDays = 90
+	}
+	p.snapshots = sink
+	p.retentionDays = retentionDays
+}
+
+// SetSnapshotRetention applies a settings change without rebuilding sources.
+func (p *Provider) SetSnapshotRetention(days int) {
+	if days <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.retentionDays = days
 }
 
 // SetInventoryDescriptor customizes the synthetic inventory row in the source
@@ -438,13 +473,132 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 		}
 	}
 
-	return model.Dataset{
+	ds := model.Dataset{
 		Resources: resources,
 		Reviews:   append([]model.Review(nil), p.reviews...),
 		Report:    demo.ReportFor(resources, p.reviews),
 		Sources:   sources,
 		Mode:      mode,
 	}
+	p.captureSnapshots(ctx, ds.Resources)
+	ds.Resources = p.mergeSnapshotHistory(ctx, ds.Resources)
+	return ds
+}
+
+// captureSnapshots writes every daily point the current query returned. It is
+// an upsert, so repeated cache refreshes do not duplicate rows; retention is
+// applied in the same store transaction.
+func (p *Provider) captureSnapshots(ctx context.Context, resources []model.Resource) {
+	if p.snapshots == nil {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	points := make([]model.ResourceSnapshot, 0)
+	for _, r := range resources {
+		if len(r.Series) == 0 || r.DataQuality == "unknown" {
+			continue
+		}
+		for _, point := range r.Series {
+			used := 0.0
+			if r.Total > 0 {
+				used = math.Round(r.Total*point.P95/100*10) / 10
+			}
+			points = append(points, model.ResourceSnapshot{
+				ResourceID: r.ID, Date: point.Date, P95: point.P95, Max: point.Max,
+				Used: used, Total: r.Total, Allocated: r.Allocated,
+				WaterLevel: point.P95, Level: capacity.Classify(point.P95, r.Threshold),
+				HeadroomDays: 0, DataQuality: r.DataQuality, RecordedAt: now,
+			})
+		}
+	}
+	if len(points) == 0 {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := p.snapshots.SaveResourceSnapshots(saveCtx, points, p.retentionDays); err != nil {
+		log.Printf("save resource snapshots: %v", err)
+	}
+}
+
+// mergeSnapshotHistory extends the live 30-day query with older persisted
+// points, then recomputes slope/forecast/headroom so the card and the decision
+// use the same series.
+func (p *Provider) mergeSnapshotHistory(ctx context.Context, resources []model.Resource) []model.Resource {
+	if p.snapshots == nil {
+		return resources
+	}
+	days := p.retentionDays
+	if days <= 0 {
+		days = 90
+	}
+	if days > 365 {
+		days = 365
+	}
+	history, err := p.snapshots.ListSnapshotSeries(ctx, days)
+	if err != nil {
+		log.Printf("list resource snapshots: %v", err)
+		return resources
+	}
+	for i := range resources {
+		rows := history[resources[i].ID]
+		if len(rows) == 0 {
+			continue
+		}
+		if len(resources[i].Series) == 0 {
+			// The source is down or the resource was just unbound: keep the
+			// historical evidence visible without pretending the old value is
+			// the current water level.
+			resources[i].Series = mergeSeries(nil, rows)
+			continue
+		}
+		resources[i].Series = mergeSeries(resources[i].Series, rows)
+		resources[i] = recomputeFromSeries(resources[i])
+	}
+	return resources
+}
+
+func mergeSeries(points []model.Point, rows []model.ResourceSnapshot) []model.Point {
+	byDate := make(map[string]model.Point, len(points)+len(rows))
+	for _, point := range points {
+		byDate[point.Date] = point
+	}
+	for _, row := range rows {
+		if _, ok := byDate[row.Date]; !ok {
+			byDate[row.Date] = model.Point{Date: row.Date, P95: row.P95, Max: row.Max}
+		}
+	}
+	dates := make([]string, 0, len(byDate))
+	for date := range byDate {
+		dates = append(dates, date)
+	}
+	sort.Strings(dates)
+	out := make([]model.Point, 0, len(dates))
+	for _, date := range dates {
+		out = append(out, byDate[date])
+	}
+	return out
+}
+
+func recomputeFromSeries(r model.Resource) model.Resource {
+	if len(r.Series) == 0 {
+		return r
+	}
+	last := r.Series[len(r.Series)-1]
+	r.WaterLevel = last.P95
+	if r.Total > 0 {
+		r.Used = math.Round(r.Total*last.P95/100*10) / 10
+	}
+	slope := slopePerDay(r.Series, 7)
+	r.GrowthPerDay = math.Round(r.Total*slope/100*10) / 10
+	r.Forecast = forecast(r.Series, slope)
+	r.Level = capacity.Classify(r.WaterLevel, r.Threshold)
+	r.HeadroomDays = capacity.HeadroomDaysWithMargin(r.Total, r.Used, r.GrowthPerDay, r.SafetyMargin)
+	if r.DataQuality == "stale" {
+		r.Level = model.LevelUnknown
+		r.HeadroomDays = 0
+	}
+	return r
 }
 
 func inventoryCount(resources []model.Resource) int {
