@@ -49,6 +49,11 @@ users(id, username, display_name, email, password_hash, role, source, enabled, .
 sessions(token_hash, user_id, created_at, expires_at, ...)
 reviews(id, title, status, owner, reviewer, due_date, summary, action, resource_ids,
         impact, evidence, timeline, ...)
+resource_snapshots(resource_id, date, p95, max, used, total, allocated, water_level,
+                   level, headroom_days, data_quality, recorded_at)
+task_runs(id, kind, trigger, status, started_at, finished_at, duration_ms, resources, message)
+report_archives(id, title, period, generated_at, summary, markdown, html,
+                delivery_status, delivery_message)
 audit_events(id, at, actor_id, actor_name, action, target, detail)
 ```
 
@@ -87,15 +92,17 @@ The UI renders the source form from `ConfigFields`. A `planned` connector is vis
 
 See [Identity and access](./security.md) for the full permission matrix.
 
-## Task runs and report export
+## Task runs and report delivery
 
-v0.8 adds a small operational plane:
+v0.9 adds the weekly operational loop:
 
-- `task_runs` stores every snapshot run: kind, trigger, status, start/finish, duration, resource count and message. Manual and scheduled runs share the table.
-- `internal/tasks.Runner` depends only on `Provider.Refresh` and a narrow task store. The HTTP "run now" path and the scheduler execute the same function.
-- The scheduler checks every minute, runs after 02:00 server-local time, catches up once after a restart if today has no successful run, and retries a failed run up to three times with 2s/4s backoff.
-- `TryLock` makes concurrent runs return `409` instead of writing two overlapping snapshots.
-- Reports follow the current ISO week. `GET /api/report.md` returns Markdown for storage; `GET /api/report.html` returns standalone, print-ready HTML.
+- `task_runs` stores every run: kind, trigger, status, start/finish, duration, resource count and message. Snapshot and report runs, manual and scheduled, share the table.
+- `internal/tasks.Runner` depends only on `Provider.Refresh` and a narrow task store. The HTTP "run now" path and the scheduler execute the same function. The snapshot hour comes from `settings.snapshotHour` and changes without a restart.
+- The snapshot scheduler checks every minute, runs after `snapshotHour`, catches up once after a restart if today has no successful run, and retries a failed run up to three times with 2s/4s backoff.
+- A separate `reportScheduler` owns the weekly cadence. It checks after `reportHour` on Monday, catches up once if the process starts later in the week, writes `report_archives` first, then delivers the configured webhook. Delivery failure leaves the archive downloadable and marks the task failed for retry.
+- Webhooks support Feishu, Slack and generic JSON. The database stores only the environment variable name (`reportWebhookEnv`); the URL is read from the process environment. With no URL, the report is archived without delivery.
+- `TryLock` makes concurrent runs of the same task return `409` instead of writing overlapping data.
+- Reports follow the current ISO week. `GET /api/report.md` / `.html` return the current document; `GET /api/reports` lists archives and `/api/reports/{id}/markdown|html` download the archived copy.
 
 ## Build and run
 

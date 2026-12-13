@@ -10,7 +10,7 @@
       "url": "https://github.com/fadewalk/tidemargin",
       "provider": "github",
       "link_mode": "web",
-      "revision": "a56886c6c752097fc95291e3f1d5a4a4e083bc90"
+      "revision": "016effcd213e510d630fc8adb0918afc3da17856"
     }
   },
   "layout": {
@@ -168,35 +168,49 @@
       "id": "tasks",
       "type": "backend",
       "label": "任务运行器",
-      "sublabel": "每日快照 · 重试 · 审计",
+      "sublabel": "快照调度 · 周报调度 · 重试",
       "sources": [
         {
           "path": "internal/tasks/tasks.go",
           "line": 46,
-          "end_line": 181
+          "end_line": 205
         },
         {
-          "path": "internal/api/tasks.go",
-          "line": 15,
-          "end_line": 55
+          "path": "internal/api/report_schedule.go",
+          "line": 45,
+          "end_line": 188
         }
       ]
     },
     {
       "id": "reports",
       "type": "backend",
-      "label": "周报导出",
-      "sublabel": "ISO 周 · Markdown / HTML",
+      "label": "周报归档 / 推送",
+      "sublabel": "ISO 周 · Markdown / HTML · Webhook",
       "sources": [
         {
           "path": "internal/api/report.go",
-          "line": 23,
-          "end_line": 80
+          "line": 15,
+          "end_line": 190
         },
         {
-          "path": "internal/demo/data.go",
-          "line": 515,
-          "end_line": 620
+          "path": "internal/store/reports.go",
+          "line": 12,
+          "end_line": 88
+        }
+      ]
+    },
+    {
+      "id": "webhook",
+      "type": "external",
+      "label": "飞书 / Slack Webhook",
+      "sublabel": "可选推送通道",
+      "icon": "external",
+      "sources": [
+        {
+          "path": "internal/api/report_schedule.go",
+          "line": 190,
+          "end_line": 269
         }
       ]
     }
@@ -311,7 +325,14 @@
       "id": "reports-store",
       "from": "reports",
       "to": "store",
-      "label": "决策与证据"
+      "label": "归档 / 推送结果"
+    },
+    {
+      "id": "reports-webhook",
+      "from": "reports",
+      "to": "webhook",
+      "label": "Markdown / JSON",
+      "variant": "dashed"
     }
   ],
   "cards": [
@@ -346,9 +367,9 @@
       "dot": "amber",
       "title": "运行面",
       "items": [
-        "每日 02:00 快照；重启补跑，失败最多重试 3 次",
-        "手动与定时共用 Runner，并发触发返回 409",
-        "周报按 ISO 周生成，Markdown 入库、HTML 打印"
+        "每日快照按设置时间运行；重启补跑，失败最多重试 3 次",
+        "周报在周一生成并归档，Webhook 失败不丢正文",
+        "手动与定时共用任务链路，同一任务并发返回 409"
       ]
     }
   ]

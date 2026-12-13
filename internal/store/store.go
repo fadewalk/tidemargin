@@ -194,6 +194,18 @@ func (s *Store) migrate() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_task_runs_started_at ON task_runs(started_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_task_runs_kind_started_at ON task_runs(kind, started_at)`,
+		`CREATE TABLE IF NOT EXISTS report_archives (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL,
+			period TEXT NOT NULL,
+			generated_at TEXT NOT NULL,
+			summary TEXT NOT NULL DEFAULT '',
+			markdown TEXT NOT NULL DEFAULT '',
+			html TEXT NOT NULL DEFAULT '',
+			delivery_status TEXT NOT NULL DEFAULT 'not_configured',
+			delivery_message TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_report_archives_generated_at ON report_archives(generated_at)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -611,6 +623,8 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 	out := model.Settings{
 		OrgName: "示例集团", RefreshSeconds: 30, DefaultTheme: "light",
 		RetentionDays: 90, DefaultHeadroom: 30,
+		SnapshotHour: 2, ReportHour: 8, WeeklyReportEnabled: true,
+		ReportWebhookEnv: "TIDEMARGIN_REPORT_WEBHOOK", ReportWebhookKind: "feishu",
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
 	if err != nil {
@@ -633,6 +647,16 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 			out.RetentionDays, _ = strconv.Atoi(value)
 		case "defaultHeadroomDays":
 			out.DefaultHeadroom, _ = strconv.Atoi(value)
+		case "snapshotHour":
+			out.SnapshotHour, _ = strconv.Atoi(value)
+		case "reportHour":
+			out.ReportHour, _ = strconv.Atoi(value)
+		case "weeklyReportEnabled":
+			out.WeeklyReportEnabled, _ = strconv.ParseBool(value)
+		case "reportWebhookEnv":
+			out.ReportWebhookEnv = value
+		case "reportWebhookKind":
+			out.ReportWebhookKind = value
 		}
 	}
 	return out, rows.Err()
@@ -654,6 +678,11 @@ func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) (mode
 		"defaultTheme":        settings.DefaultTheme,
 		"retentionDays":       strconv.Itoa(settings.RetentionDays),
 		"defaultHeadroomDays": strconv.Itoa(settings.DefaultHeadroom),
+		"snapshotHour":        strconv.Itoa(settings.SnapshotHour),
+		"reportHour":          strconv.Itoa(settings.ReportHour),
+		"weeklyReportEnabled": strconv.FormatBool(settings.WeeklyReportEnabled),
+		"reportWebhookEnv":    settings.ReportWebhookEnv,
+		"reportWebhookKind":   settings.ReportWebhookKind,
 	}
 	for key, value := range values {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)
@@ -731,6 +760,8 @@ func (s *Store) SeedFromConfig(ctx context.Context, cfg *config.Config) error {
 	for key, value := range map[string]string{
 		"orgName": settings.OrgName, "refreshSeconds": "30", "defaultTheme": settings.DefaultTheme,
 		"retentionDays": "90", "defaultHeadroomDays": "30",
+		"snapshotHour": "2", "reportHour": "8", "weeklyReportEnabled": "true",
+		"reportWebhookEnv": "TIDEMARGIN_REPORT_WEBHOOK", "reportWebhookKind": "feishu",
 	} {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)`, key, value); err != nil {
 			return err
@@ -838,6 +869,12 @@ func normalizeSettings(settings model.Settings) model.Settings {
 	if settings.DefaultHeadroom == 0 {
 		settings.DefaultHeadroom = 30
 	}
+	if settings.ReportWebhookEnv == "" {
+		settings.ReportWebhookEnv = "TIDEMARGIN_REPORT_WEBHOOK"
+	}
+	if settings.ReportWebhookKind == "" {
+		settings.ReportWebhookKind = "feishu"
+	}
 	return settings
 }
 
@@ -931,6 +968,24 @@ func ValidateSettings(settings model.Settings) error {
 	}
 	if settings.DefaultHeadroom < 1 || settings.DefaultHeadroom > 365 {
 		return errors.New("defaultHeadroomDays must be between 1 and 365")
+	}
+	if settings.SnapshotHour < 0 || settings.SnapshotHour > 23 {
+		return errors.New("snapshotHour must be between 0 and 23")
+	}
+	if settings.ReportHour < 0 || settings.ReportHour > 23 {
+		return errors.New("reportHour must be between 0 and 23")
+	}
+	switch settings.ReportWebhookKind {
+	case "", "feishu", "slack", "json":
+	default:
+		return errors.New("reportWebhookKind must be feishu, slack, or json")
+	}
+	if settings.ReportWebhookEnv != "" {
+		for _, ch := range settings.ReportWebhookEnv {
+			if !(ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
+				return errors.New("reportWebhookEnv must be an upper-case environment variable name")
+			}
+		}
 	}
 	return nil
 }

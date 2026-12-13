@@ -134,6 +134,32 @@ type TaskRun struct {
 	Message    string `json:"message,omitempty"`
 }
 
+// ReportArchive is the immutable-ish copy of a weekly report as it was
+// generated and delivered. The archive is what makes a weekly review auditable
+// after the data source has moved on.
+type ReportArchive struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Period          string `json:"period"`
+	GeneratedAt     string `json:"generatedAt"`
+	Summary         string `json:"summary"`
+	Markdown        string `json:"markdown,omitempty"`
+	HTML            string `json:"html,omitempty"`
+	DeliveryStatus  string `json:"deliveryStatus"`
+	DeliveryMessage string `json:"deliveryMessage,omitempty"`
+}
+
+// ReportArchiveMeta is the list projection without the full document body.
+type ReportArchiveMeta struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Period          string `json:"period"`
+	GeneratedAt     string `json:"generatedAt"`
+	Summary         string `json:"summary"`
+	DeliveryStatus  string `json:"deliveryStatus"`
+	DeliveryMessage string `json:"deliveryMessage,omitempty"`
+}
+
 // Impact is the decision delta a review proposes.
 type Impact struct {
 	CostDelta  string `json:"costDelta"`

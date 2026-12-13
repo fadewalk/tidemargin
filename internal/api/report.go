@@ -6,6 +6,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/fadewalk/tidemargin/internal/demo"
@@ -27,6 +28,73 @@ func (s *Server) reportMarkdown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, markdownReport(report))
+}
+
+func (s *Server) reportArchives(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "report archive requires the SQLite store")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	rows, err := s.store.ListReportArchives(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]model.ReportArchiveMeta, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, model.ReportArchiveMeta{
+			ID: row.ID, Title: row.Title, Period: row.Period,
+			GeneratedAt: row.GeneratedAt, Summary: row.Summary,
+			DeliveryStatus: row.DeliveryStatus, DeliveryMessage: row.DeliveryMessage,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) reportArchive(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "report archive requires the SQLite store")
+		return
+	}
+	report, err := s.store.GetReportArchive(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) reportArchiveMarkdown(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "report archive requires the SQLite store")
+		return
+	}
+	report, err := s.store.GetReportArchive(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", "tidemargin-"+report.ID+".md"))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, report.Markdown)
+}
+
+func (s *Server) reportArchiveHTML(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "report archive requires the SQLite store")
+		return
+	}
+	report, err := s.store.GetReportArchive(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", "tidemargin-"+report.ID+".html"))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.WriteString(w, report.HTML)
 }
 
 func (s *Server) reportHTML(w http.ResponseWriter, r *http.Request) {

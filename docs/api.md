@@ -62,14 +62,24 @@ curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/tasks?limit=50` | `view` | 最近任务运行记录 |
-| POST | `/api/tasks/run` | `resources:manage` | 立即运行 `snapshot_daily` |
-| GET | `/api/report.md` | `view` | 周报 Markdown，`Content-Disposition: attachment` |
-| GET | `/api/report.html` | `view` | 独立 HTML 报告，`inline`，适合打印或邮件 |
+| GET | `/api/tasks?limit=50` | `view` | 最近任务运行记录，含 `snapshot_daily` 与 `report_weekly` |
+| POST | `/api/tasks/run` | `resources:manage` | 立即运行 `snapshot_daily` 或 `report_weekly` |
+| GET | `/api/reports?limit=20` | `view` | 周报历史归档（不含正文） |
+| GET | `/api/reports/{id}` | `view` | 单个归档，含 Markdown / HTML 原文 |
+| GET | `/api/reports/{id}/markdown` | `view` | 归档 Markdown 下载 |
+| GET | `/api/reports/{id}/html` | `view` | 归档 HTML，适合打印或邮件 |
+| GET | `/api/report.md` | `view` | 当前 ISO 周周报 Markdown |
+| GET | `/api/report.html` | `view` | 当前 ISO 周独立 HTML 报告 |
 
-手动运行与定时调度共用一条 `Refresh → 采集 → 写快照 → 记录 task_run` 链路；并发运行时返回 `409`。每日任务按服务器本地时间 02:00 执行，服务重启后当天没有成功记录会补跑一次，失败最多重试 3 次。
+手动运行与定时调度共用同一条任务链路；并发运行同一类任务返回 `409`。
 
-![周报 HTML 导出：摘要、高风险资源与本周决策](/screenshots/report-export.png)
+- 每日快照：按实例设置 `snapshotHour`（默认 02:00，服务器本地时间）运行；服务重启后当天没有成功记录会补跑一次，失败最多重试 3 次。
+- 周报：按 `reportHour`（默认 08:00）在每周一生成，先写 `report_archives`，再按 `reportWebhookKind`（`feishu` / `slack` / `json`）推送。Webhook 只保存环境变量名 `reportWebhookEnv`，URL 由进程环境注入；未设置时只归档、不推送。
+- 周报推送失败不会丢失正文，归档仍可下载；任务标记失败并按 3 次退避重试。
+
+![任务与报告设置：调度时间、周报开关与 Webhook 环境变量](/screenshots/settings-automation.png)
+
+![周报历史归档与推送状态](/screenshots/reports-archive.png)
 
 ## 评审
 
@@ -146,6 +156,8 @@ draft ──submit──> pending ──approve──> approved ──execute─
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | 详情 / 更新 / 删除 |
 | GET | `/api/settings` | `view` | 实例设置 |
 | PUT | `/api/settings` | `settings:manage` | 更新实例设置 |
+
+设置字段包括 `orgName`、`refreshSeconds`、`defaultTheme`、`retentionDays`、`defaultHeadroomDays`、`snapshotHour`、`reportHour`、`weeklyReportEnabled`、`reportWebhookEnv`、`reportWebhookKind`。调度字段保存后下一次 tick 生效，不需要重启。
 
 一个资源可以有指标绑定，也可以只有资源目录（inventory-only）。指标源只回答“用了多少”；总量、分配量、归属来自资源目录。
 

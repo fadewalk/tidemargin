@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.8.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.9.0" {
 		t.Fatalf("health = %+v", health)
 	}
 
@@ -101,6 +101,54 @@ func TestManagedAPI(t *testing.T) {
 	doJSON(t, srv.URL+"/api/tasks", http.MethodGet, nil, http.StatusOK, &tasks)
 	if len(tasks) != 1 || tasks[0].ID != run.ID {
 		t.Fatalf("task history = %+v", tasks)
+	}
+
+	// Weekly reports are generated through the same task endpoint, archived
+	// before delivery, and can be downloaded without re-running the query.
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"ok"}`))
+	}))
+	defer webhook.Close()
+	t.Setenv("TEST_REPORT_WEBHOOK", webhook.URL)
+	reportSettings, err := st.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reportSettings.WeeklyReportEnabled = true
+	reportSettings.ReportHour = 0
+	reportSettings.ReportWebhookEnv = "TEST_REPORT_WEBHOOK"
+	reportSettings.ReportWebhookKind = "feishu"
+	if _, err := st.SaveSettings(ctx, reportSettings); err != nil {
+		t.Fatal(err)
+	}
+	var reportRun model.TaskRun
+	doJSON(t, srv.URL+"/api/tasks/run", http.MethodPost, map[string]string{"kind": "report_weekly"}, http.StatusOK, &reportRun)
+	if reportRun.Status != "success" || reportRun.Kind != "report_weekly" {
+		t.Fatalf("weekly report task = %+v", reportRun)
+	}
+	var archives []model.ReportArchiveMeta
+	doJSON(t, srv.URL+"/api/reports", http.MethodGet, nil, http.StatusOK, &archives)
+	if len(archives) != 1 || archives[0].DeliveryStatus != "sent" || archives[0].ID == "" {
+		t.Fatalf("report archives = %+v", archives)
+	}
+	archiveMD, err := http.Get(srv.URL + "/api/reports/" + archives[0].ID + "/markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveBody, _ := io.ReadAll(archiveMD.Body)
+	archiveMD.Body.Close()
+	if archiveMD.StatusCode != http.StatusOK || !strings.Contains(string(archiveBody), "# 容量周报") {
+		t.Fatalf("archive markdown: status=%d body=%s", archiveMD.StatusCode, archiveBody)
+	}
+	archiveHTML, err := http.Get(srv.URL + "/api/reports/" + archives[0].ID + "/html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveHTMLBody, _ := io.ReadAll(archiveHTML.Body)
+	archiveHTML.Body.Close()
+	if archiveHTML.StatusCode != http.StatusOK || !strings.Contains(string(archiveHTMLBody), "<!doctype html>") {
+		t.Fatalf("archive html: status=%d body=%s", archiveHTML.StatusCode, archiveHTMLBody)
 	}
 
 	var connectors []connector.Descriptor

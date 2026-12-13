@@ -3,23 +3,26 @@ import { Link } from "react-router-dom";
 import {
   Activity,
   ArrowUpRight,
+  CalendarClock,
   CheckCircle2,
   Database,
   HardDrive,
   RefreshCw,
   Save,
+  Send,
   Server,
   Settings2,
   ShieldCheck,
   Sparkles,
+  Webhook,
 } from "lucide-react";
 import { api } from "../api";
 import { useInstance } from "../instance";
 import type { ConnectorDescriptor, Settings as SettingsShape } from "../types";
 import { ConnectorIcon, capabilityLabel, connectorStatusLabel } from "../components/connector-meta";
-import { Badge, Field, Segmented, Spinner, useToast } from "../components/ui";
+import { Badge, Field, Segmented, Spinner, Switch, useToast } from "../components/ui";
 
-type Tab = "general" | "connectors" | "storage";
+type Tab = "general" | "automation" | "connectors" | "storage";
 
 const defaults: SettingsShape = {
   orgName: "示例集团",
@@ -27,6 +30,11 @@ const defaults: SettingsShape = {
   defaultTheme: "light",
   retentionDays: 90,
   defaultHeadroomDays: 30,
+  snapshotHour: 2,
+  reportHour: 8,
+  weeklyReportEnabled: true,
+  reportWebhookEnv: "TIDEMARGIN_REPORT_WEBHOOK",
+  reportWebhookKind: "feishu",
 };
 
 export function Settings() {
@@ -106,6 +114,7 @@ export function Settings() {
         <nav className="settings-nav">
           {[
             { key: "general" as Tab, label: "常规", icon: Settings2 },
+            { key: "automation" as Tab, label: "任务与报告", icon: CalendarClock },
             { key: "connectors" as Tab, label: "连接器", icon: Sparkles },
             { key: "storage" as Tab, label: "存储", icon: Database },
           ].map((item) => {
@@ -169,6 +178,77 @@ export function Settings() {
                 <div>
                   <b>密钥不进入数据库</b>
                   <span>连接器的用户名/密码只保存环境变量名。生产部署时由进程环境注入，前端永远拿不到明文。</span>
+                </div>
+              </section>
+            </>
+          )}
+
+          {tab === "automation" && (
+            <>
+              <section className="card">
+                <div className="card-head">
+                  <div>
+                    <div className="card-title">调度与周报</div>
+                    <div className="card-sub">按服务器本地时间运行；保存后下一次调度即生效</div>
+                  </div>
+                  <Badge tone="accent" subtle>无需重启</Badge>
+                </div>
+                <div className="card-body">
+                  <div className="form-grid">
+                    <Field label="每日快照时间" required hint="0–23 点；刷新所有数据源并写入快照">
+                      <div className="input-with-suffix">
+                        <input className="form-input mono" type="number" min={0} max={23} value={form.snapshotHour} onChange={(event) => update("snapshotHour", Number(event.target.value))} />
+                        <span>点</span>
+                      </div>
+                    </Field>
+                    <Field label="周报生成时间" required hint="0–23 点；每周一生成并归档">
+                      <div className="input-with-suffix">
+                        <input className="form-input mono" type="number" min={0} max={23} value={form.reportHour} onChange={(event) => update("reportHour", Number(event.target.value))} />
+                        <span>点</span>
+                      </div>
+                    </Field>
+                    <Field label="Webhook 环境变量" required hint="只保存变量名，URL 由进程环境注入">
+                      <input className="form-input mono" value={form.reportWebhookEnv} onChange={(event) => update("reportWebhookEnv", event.target.value.toUpperCase())} placeholder="TIDEMARGIN_REPORT_WEBHOOK" />
+                    </Field>
+                    <Field label="Webhook 类型" hint="决定推送载荷格式">
+                      <Segmented
+                        value={form.reportWebhookKind}
+                        onChange={(value) => update("reportWebhookKind", value)}
+                        options={[
+                          { value: "feishu", label: "飞书" },
+                          { value: "slack", label: "Slack" },
+                          { value: "json", label: "通用 JSON" },
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                  <Switch
+                    checked={form.weeklyReportEnabled}
+                    onChange={(value) => update("weeklyReportEnabled", value)}
+                    label="启用每周自动生成"
+                    hint="关闭后仍可在报告页手动生成并归档；不会影响每日快照。"
+                  />
+                  <div className="form-actions">
+                    <button className="btn btn-primary" onClick={save} disabled={saving || loading}>
+                      {saving ? <Spinner label="保存中" /> : <><Save size={14} /> 保存调度设置</>}
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-note">
+                <Webhook size={17} />
+                <div>
+                  <b>周报先归档，再推送</b>
+                  <span>生成失败会留任务记录；Webhook 失败不会丢失报告，归档仍可下载，任务会标记失败并按 3 次退避重试。环境变量未设置时只归档、不推送。</span>
+                </div>
+              </section>
+
+              <section className="settings-note">
+                <Send size={17} />
+                <div>
+                  <b>部署时注入</b>
+                  <span>例如：TIDEMARGIN_REPORT_WEBHOOK=https://open.feishu.cn/open-apis/bot/v2/hook/…。数据库和前端都不会保存 Webhook 明文。</span>
                 </div>
               </section>
             </>

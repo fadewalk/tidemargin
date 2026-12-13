@@ -77,16 +77,18 @@
 - 3 个外部团队部署，至少 1 个团队连续用 4 周（待社区验证）。
 - 有 5 个以上外部 issue 被处理（待社区验证）。
 
-## M4 · 可运营（v0.8，进行中）
+## M4 · 可运营（v0.9，进行中）
 
 - [x] `resource_snapshots`：每日聚合、保留策略生效、趋势与预测使用历史数据。
 - [x] `tasks`：每日快照任务、失败重试、任务状态与运行历史。
 - [x] 周报导出 Markdown/HTML；报告页提供导出入口。
-- [ ] 周报定时推送飞书 / Slack / 邮件。
-- PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
-- LDAP group → role 映射、审批组、OIDC / SSO。
-- 首次初始化 token 或 loopback 限制。
-- 3 个外部团队部署验证；把真实反馈转成 issue。
+- [x] 周报定时生成、归档与 Webhook 推送（飞书 / Slack / 通用 JSON）。
+- [x] 快照小时、周报小时、周报开关与 Webhook 配置在线修改。
+- [ ] 任务历史保留条数与自动清理策略。
+- [ ] PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
+- [ ] LDAP group → role 映射、审批组、OIDC / SSO。
+- [ ] 首次初始化 token 或 loopback 限制。
+- [ ] 3 个外部团队部署验证；把真实反馈转成 issue。
 
 ## M5 · 可扩展（可选）
 

@@ -52,6 +52,11 @@ users(id, username, display_name, email, password_hash, role, source, enabled, l
 sessions(token_hash, user_id, created_at, expires_at, last_seen_at, user_agent, ip)
 reviews(id, title, status, owner, reviewer, created_at, due_date, summary, action,
         resource_ids, impact, evidence, timeline, updated_at)
+resource_snapshots(resource_id, date, p95, max, used, total, allocated, water_level, level,
+                   headroom_days, data_quality, recorded_at)
+task_runs(id, kind, trigger, status, started_at, finished_at, duration_ms, resources, message)
+report_archives(id, title, period, generated_at, summary, markdown, html,
+                delivery_status, delivery_message)
 audit_events(id, at, actor_id, actor_name, action, target, detail)
 ```
 
@@ -175,24 +180,28 @@ type InventoryConnector interface {
 
 ![资源详情的历史快照与证据链](/screenshots/resource-detail.png)
 
-### 任务运行与报表（v0.8 已落地）
+### 任务运行与报表（v0.9 已落地）
 
-容量系统开始有自己的运行面，而不是只靠页面请求触发计算：
+容量系统有自己的运行面，而不是只靠页面请求触发计算：
 
-- `task_runs` 记录每次快照任务的 `kind / trigger / status / started_at / finished_at / duration_ms / resources / message`。手动运行和定时调度写同一张表，不靠日志猜。
-- `internal/tasks.Runner` 只依赖 `Provider.Refresh` 与任务存储两个窄接口；HTTP 的“立即运行”和调度器复用同一条执行链路。
-- 调度器每分钟检查一次，服务器本地时间到 02:00 后运行；当天已有成功记录则跳过，服务在 02:00 后重启且当天没有成功记录会补跑一次；失败最多重试 3 次，2s/4s 退避，每次失败都留一行。
-- 运行使用 `TryLock`，并发手动/定时触发返回 `409`，不会让两个任务同时重算快照。
-- 周报按当前 ISO 周生成，`GET /api/report.md` 输出适合入库的 Markdown，`GET /api/report.html` 输出内联样式、可打印的独立 HTML；页面只负责触发下载/打开，不复制报告正文。
+- `task_runs` 记录每次任务的 `kind / trigger / status / started_at / finished_at / duration_ms / resources / message`。快照与周报、手动运行和定时调度写同一张表，不靠日志猜。
+- `internal/tasks.Runner` 只依赖 `Provider.Refresh` 与任务存储两个窄接口；HTTP 的“立即运行”和调度器复用同一条执行链路。快照小时由 `settings.snapshotHour` 提供，保存后下一次 tick 生效。
+- 快照调度器每分钟检查一次，服务器本地时间到 `snapshotHour` 后运行；当天已有成功记录则跳过，服务在时间点之后重启且当天没有成功记录会补跑一次；失败最多重试 3 次，2s/4s 退避。
+- 周报由独立的 `reportScheduler` 负责，不与快照任务共用锁。每周一 `reportHour` 后检查本周是否已有成功记录；服务在周一之后启动会补跑一次。生成后先写 `report_archives`，再按配置推送 Webhook；推送失败不会丢失报告，任务会标记失败并重试。
+- Webhook 支持飞书、Slack 和通用 JSON。数据库只存环境变量名（`reportWebhookEnv`），URL 从进程环境读取；未配置时只归档、不推送。
+- 运行使用 `TryLock`，同一类任务并发触发返回 `409`，不会让两个任务同时写同一份数据。
+- 周报按当前 ISO 周生成，`GET /api/report.md` / `.html` 输出当周内容；`GET /api/reports` 提供历史归档，`/api/reports/{id}/markdown|html` 下载归档原文。
 
 ![任务中心：调度状态、保留策略与运行历史](/screenshots/tasks.png)
 
+![任务与报告设置：调度时间、周报开关与 Webhook 环境变量](/screenshots/settings-automation.png)
+
 ### 下一步
 
-- 周报定时生成与推送飞书 / Slack / 邮件；当前只支持按需导出。
-- 任务调度时间做成实例设置字段，页面显示下一次运行时间。
 - 任务历史保留条数与自动清理策略。
 - PostgreSQL store 与 Helm chart，支撑多实例部署。
+- LDAP group → role 映射、审批组、OIDC / SSO。
+- 首次初始化 token 或 loopback 限制。
 
 ### 接入顺序
 

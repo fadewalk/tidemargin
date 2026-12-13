@@ -48,4 +48,12 @@ type Settings struct {
 	DefaultTheme    string `json:"defaultTheme"`
 	RetentionDays   int    `json:"retentionDays"`
 	DefaultHeadroom int    `json:"defaultHeadroomDays"`
+
+	// Automation: the scheduler reads these on every tick, so saving the form
+	// changes the next run without a process restart.
+	SnapshotHour        int    `json:"snapshotHour"`
+	ReportHour          int    `json:"reportHour"`
+	WeeklyReportEnabled bool   `json:"weeklyReportEnabled"`
+	ReportWebhookEnv    string `json:"reportWebhookEnv"`
+	ReportWebhookKind   string `json:"reportWebhookKind"`
 }

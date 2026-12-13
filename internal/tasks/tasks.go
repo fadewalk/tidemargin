@@ -21,6 +21,8 @@ const (
 	// SnapshotKind refreshes every source and writes the daily snapshot rows as
 	// a side effect of the normal collection path.
 	SnapshotKind = "snapshot_daily"
+	// ReportKind generates and archives the weekly capacity review.
+	ReportKind = "report_weekly"
 	// DefaultHour is the local server hour for the daily snapshot job.
 	DefaultHour = 2
 )
@@ -50,10 +52,41 @@ type Runner struct {
 
 	mu                sync.Mutex
 	lastScheduledDate string
+
+	hourMu sync.RWMutex
+	hour   int
 }
 
 func NewRunner(provider Provider, store Store) *Runner {
-	return &Runner{provider: provider, store: store, now: time.Now}
+	return &Runner{provider: provider, store: store, now: time.Now, hour: DefaultHour}
+}
+
+// NewID returns a sortable task id. It is exported so the weekly report
+// scheduler records runs in the same format as snapshot runs.
+func NewID(t time.Time) string { return newTaskID(t) }
+
+// SetHour changes the daily snapshot hour for the next scheduler tick. The
+// settings API calls this after a save, so the form is effective without a
+// restart.
+func (r *Runner) SetHour(hour int) {
+	if r == nil {
+		return
+	}
+	if hour < 0 || hour > 23 {
+		hour = DefaultHour
+	}
+	r.hourMu.Lock()
+	r.hour = hour
+	r.hourMu.Unlock()
+}
+
+func (r *Runner) Hour() int {
+	if r == nil {
+		return DefaultHour
+	}
+	r.hourMu.RLock()
+	defer r.hourMu.RUnlock()
+	return r.hour
 }
 
 // RunSnapshot forces a source refresh and records the run. The snapshot write
@@ -121,19 +154,17 @@ func (r *Runner) StartScheduler(ctx context.Context, hour int) {
 	if r == nil {
 		return
 	}
-	if hour < 0 || hour > 23 {
-		hour = DefaultHour
-	}
+	r.SetHour(hour)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
-		r.scheduledTick(ctx, hour)
+		r.scheduledTick(ctx, r.Hour())
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				r.scheduledTick(ctx, hour)
+				r.scheduledTick(ctx, r.Hour())
 			}
 		}
 	}()

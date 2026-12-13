@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarClock, CheckCircle2, Clock3, ListChecks, Play, RefreshCw, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, Clock3, FileText, ListChecks, Play, RefreshCw, XCircle } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
@@ -32,6 +32,16 @@ function formatTime(value?: string) {
 function formatDuration(ms: number) {
   if (!ms) return "—";
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+function formatHour(hour: number) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function taskLabel(kind: string) {
+  if (kind === "report_weekly") return "每周容量周报";
+  if (kind === "snapshot_daily") return "每日容量快照";
+  return kind;
 }
 
 export function Tasks() {
@@ -80,7 +90,7 @@ export function Tasks() {
           <div className="eyebrow">Operations</div>
           <h1 className="page-title">任务中心</h1>
           <p className="page-sub">
-            每日快照、重试与运行审计。任务按服务器本地时间调度，手动运行和定时运行走同一条采集链路。
+            每日快照、每周周报、重试与运行审计。任务按服务器本地时间调度，手动运行和定时运行走同一条链路。
           </p>
         </div>
         {canRun && (
@@ -91,14 +101,22 @@ export function Tasks() {
         )}
       </div>
 
-      <div className="stat-row stat-row-3">
+      <div className="stat-row">
         <StatTile
           label="每日快照"
-          value="02:00"
+          value={formatHour(settings?.snapshotHour ?? 2)}
           unit="本地"
           hint="刷新所有数据源并写入当天快照"
           tone="accent"
           icon={<CalendarClock size={15} />}
+        />
+        <StatTile
+          label="每周周报"
+          value={formatHour(settings?.reportHour ?? 8)}
+          unit="周一"
+          hint={settings?.weeklyReportEnabled === false ? "自动生成已关闭，可手动运行" : "生成、归档并推送 Webhook"}
+          tone="violet"
+          icon={<FileText size={15} />}
         />
         <StatTile
           label="最近一次"
@@ -155,7 +173,7 @@ export function Tasks() {
                   {runs.map((run) => (
                     <tr key={run.id}>
                       <td>
-                        <div className="cell-main">{run.kind === "snapshot_daily" ? "每日容量快照" : run.kind}</div>
+                        <div className="cell-main">{taskLabel(run.kind)}</div>
                         <div className="cell-sub mono">{run.id}</div>
                       </td>
                       <td className="muted">{triggerLabel(run.trigger)}</td>
@@ -180,7 +198,7 @@ export function Tasks() {
         <CalendarClock size={15} />
         <div>
           <b>调度规则</b>
-          <span>服务启动后若当天还没有成功记录，会在启动后补跑一次；之后每天 02:00 运行。保留天数在实例设置中修改。</span>
+          <span>服务启动后若当天还没有成功记录，会在启动后补跑一次；之后每天按设置中的快照时间运行。周报在每周一按设置时间生成并归档，Webhook 失败会重试 3 次。调度时间与保留天数都在实例设置中修改。</span>
         </div>
         {can("settings:manage") && <Link className="card-link" to="/settings">调整实例设置</Link>}
       </div>

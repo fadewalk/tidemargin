@@ -52,20 +52,34 @@
 
 ### TaskRun
 
-一次快照任务的运行记录。手动运行与定时调度共用，不把“有没有跑”留给日志。
+一次任务的运行记录。快照与周报、手动运行与定时调度共用，不把“有没有跑”留给日志。
 
 | 字段 | 说明 |
 |---|---|
 | `id` | `TR-YYYYMMDD-HHMMSS-XXXX` |
-| `kind` | 当前为 `snapshot_daily` |
+| `kind` | `snapshot_daily` / `report_weekly` |
 | `trigger` | `manual` / `scheduler` |
 | `status` | `running` / `success` / `failed` |
 | `startedAt` / `finishedAt` | 开始与结束时间 |
 | `durationMs` | 耗时，毫秒 |
-| `resources` | 本次重算的资源数，含 unknown |
-| `message` | 人类可读的结果或失败原因 |
+| `resources` | 快照为资源数；周报为进入高风险明细的资源数 |
+| `message` | 人类可读的结果、归档编号或失败原因 |
 
-任务运行器先写 `running`，再刷新数据源、重算资源并写快照，最后写 `success` / `failed`。`TryLock` 保证同一时刻只有一个任务在跑；调度器按服务器本地时间 02:00 触发，当天已有成功记录时跳过。
+任务运行器先写 `running`，再做实际工作，最后写 `success` / `failed`。快照任务的 `TryLock` 保证同一时刻只有一个快照在跑；周报使用独立调度器，避免慢 Webhook 阻塞快照。快照按 `settings.snapshotHour` 触发，当天已有成功记录时跳过；周报按 `settings.reportHour` 每周一检查，本周已有成功记录时跳过。
+
+### ReportArchive
+
+周报在生成时的可下载副本。先归档再推送，推送失败不会丢正文。
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `WR-YYYY-Www`，同一 ISO 周重跑会覆盖 |
+| `title` / `period` | 标题与周区间 |
+| `generatedAt` | 生成时间，RFC3339 |
+| `summary` | 周报摘要 |
+| `markdown` / `html` | 归档原文，供下载与打印 |
+| `deliveryStatus` | `not_configured` / `pending` / `sent` / `failed` |
+| `deliveryMessage` | 推送结果或配置提示 |
 
 ### Review
 
@@ -165,7 +179,7 @@ draft ──submit──> pending ──approve──> approved ──execute─
 |---|---|---|
 | `SourceConfig` | 一个可编辑的数据源 | id / name / kind / url / usernameEnv / passwordEnv / timeout / options / enabled |
 | `ResourceSpec` | 一个可编辑的资源目录项 | id / name / domain / type / org / owner / total / allocated / unit / tags / threshold / safetyMargin / sourceId / query / window / step |
-| `Settings` | 实例级偏好 | orgName / refreshSeconds / defaultTheme / retentionDays / defaultHeadroomDays |
+| `Settings` | 实例级偏好 | orgName / refreshSeconds / defaultTheme / retentionDays / defaultHeadroomDays / snapshotHour / reportHour / weeklyReportEnabled / reportWebhookEnv / reportWebhookKind |
 
 `SourceConfig.options` 保存连接器专属字段（如 cluster、region、tokenEnv），稳定字段仍保留独立列，便于列表和健康检查。密钥只保存环境变量名，不保存明文。
 

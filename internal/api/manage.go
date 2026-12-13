@@ -397,6 +397,9 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if setter, ok := s.provider.(snapshotRetentionSetter); ok {
 		setter.SetSnapshotRetention(saved.RetentionDays)
 	}
+	if s.taskRunner != nil {
+		s.taskRunner.SetHour(saved.SnapshotHour)
+	}
 	writeJSON(w, http.StatusOK, saved)
 }
 

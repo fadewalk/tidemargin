@@ -234,3 +234,64 @@ func TestTaskRunsCreateFinishAndLatest(t *testing.T) {
 		t.Fatalf("missing latest error = %v", err)
 	}
 }
+
+func TestSettingsAutomationAndReportArchive(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	settings, err := st.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.SnapshotHour != 2 || settings.ReportHour != 8 || !settings.WeeklyReportEnabled ||
+		settings.ReportWebhookEnv != "TIDEMARGIN_REPORT_WEBHOOK" || settings.ReportWebhookKind != "feishu" {
+		t.Fatalf("automation defaults = %+v", settings)
+	}
+	settings.SnapshotHour, settings.ReportHour = 5, 6
+	settings.WeeklyReportEnabled = false
+	settings.ReportWebhookKind = ""
+	saved, err := st.SaveSettings(ctx, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.ReportWebhookKind != "feishu" {
+		t.Fatalf("normalized webhook kind = %q", saved.ReportWebhookKind)
+	}
+	got, err := st.GetSettings(ctx)
+	if err != nil || got.SnapshotHour != 5 || got.ReportHour != 6 || got.WeeklyReportEnabled {
+		t.Fatalf("saved settings = %+v err=%v", got, err)
+	}
+	got.SnapshotHour = 24
+	if _, err := st.SaveSettings(ctx, got); err == nil {
+		t.Fatal("expected snapshotHour 24 to fail")
+	}
+
+	archive := model.ReportArchive{
+		ID: "WR-2026-W50", Title: "容量周报", Period: "2026-12-07 — 2026-12-13",
+		GeneratedAt: "2026-12-13T13:00:00Z", Summary: "first",
+		Markdown: "# report", HTML: "<html></html>",
+		DeliveryStatus: "not_configured",
+	}
+	if err := st.SaveReportArchive(ctx, archive); err != nil {
+		t.Fatal(err)
+	}
+	archive.Summary = "second"
+	if err := st.SaveReportArchive(ctx, archive); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.ListReportArchives(ctx, 10)
+	if err != nil || len(rows) != 1 || rows[0].Summary != "second" {
+		t.Fatalf("archive upsert = %+v err=%v", rows, err)
+	}
+	if err := st.UpdateReportDelivery(ctx, archive.ID, "sent", "ok"); err != nil {
+		t.Fatal(err)
+	}
+	found, err := st.GetReportArchive(ctx, archive.ID)
+	if err != nil || found.DeliveryStatus != "sent" || found.Markdown != "# report" {
+		t.Fatalf("archive get = %+v err=%v", found, err)
+	}
+}

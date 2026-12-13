@@ -10,14 +10,14 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 - **Identity**: local accounts, LDAP / AD, sessions, RBAC, user management, audit.
 - **Review workflow**: persistent drafts, submit, approve/reject, execute, withdraw/reopen, timeline.
 - **Daily snapshots**: per-resource P95/Max water level, retention enforcement, history-aware trend and forecast, and a resource history table.
-- **Task operations**: a persisted task-run log, a daily 02:00 snapshot job with three retries, and a manual run path from the task center.
-- **Report export**: dynamic ISO-week reports with Markdown and print-ready HTML exports.
+- **Task operations**: a persisted task-run log, configurable daily snapshot hour with three retries, and a manual run path from the task center.
+- **Report delivery**: dynamic ISO-week reports, scheduled Monday generation, archive with Markdown/HTML, and Feishu / Slack / generic-JSON webhooks.
 
 ## Next
 
 ### Operational depth
 
-- Scheduled weekly report delivery (Feishu / Slack / email).
+- Task-history retention and cleanup.
 - PostgreSQL store implementation for multi-instance deployments.
 - Helm chart and Kubernetes manifests.
 

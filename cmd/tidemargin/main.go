@@ -22,7 +22,6 @@ import (
 	"github.com/fadewalk/tidemargin/internal/connector"
 	"github.com/fadewalk/tidemargin/internal/live"
 	"github.com/fadewalk/tidemargin/internal/store"
-	"github.com/fadewalk/tidemargin/internal/tasks"
 	"github.com/fadewalk/tidemargin/web"
 )
 
@@ -92,8 +91,10 @@ func main() {
 	mux := http.NewServeMux()
 	server := api.NewManaged(provider, st, registry)
 	if runner := server.TaskRunner(); runner != nil {
-		runner.StartScheduler(context.Background(), tasks.DefaultHour)
+		runner.SetHour(settings.SnapshotHour)
+		runner.StartScheduler(context.Background(), settings.SnapshotHour)
 	}
+	server.StartReportScheduler(context.Background())
 	server.WithAuth(authService).Register(mux)
 	mux.Handle("/", spaHandler{fs: fs, files: http.FileServer(fs)})
 

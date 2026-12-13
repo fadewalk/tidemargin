@@ -22,16 +22,17 @@ import (
 	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
 type Server struct {
-	provider   model.Provider
-	store      *store.Store
-	registry   *connector.Registry
-	auth       *auth.Service
-	taskRunner *tasks.Runner
+	provider        model.Provider
+	store           *store.Store
+	registry        *connector.Registry
+	auth            *auth.Service
+	taskRunner      *tasks.Runner
+	reportScheduler *reportScheduler
 }
 
 // New returns a read-only Server. A nil provider falls back to the synthetic
@@ -58,6 +59,7 @@ func NewManaged(provider model.Provider, st *store.Store, reg *connector.Registr
 		if refresher, ok := provider.(tasks.Provider); ok {
 			server.taskRunner = tasks.NewRunner(refresher, st)
 		}
+		server.reportScheduler = newReportScheduler(server)
 	}
 	return server
 }
@@ -103,6 +105,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/report", s.require(auth.PermView, s.report))
 	mux.Handle("GET /api/report.md", s.require(auth.PermView, s.reportMarkdown))
 	mux.Handle("GET /api/report.html", s.require(auth.PermView, s.reportHTML))
+	mux.Handle("GET /api/reports", s.require(auth.PermView, s.reportArchives))
+	mux.Handle("GET /api/reports/{id}", s.require(auth.PermView, s.reportArchive))
+	mux.Handle("GET /api/reports/{id}/markdown", s.require(auth.PermView, s.reportArchiveMarkdown))
+	mux.Handle("GET /api/reports/{id}/html", s.require(auth.PermView, s.reportArchiveHTML))
 	mux.Handle("GET /api/tasks", s.require(auth.PermView, s.taskRuns))
 	mux.Handle("GET /api/sources", s.require(auth.PermView, s.sources))
 	mux.Handle("POST /api/what-if", s.require(auth.PermView, s.whatIf))

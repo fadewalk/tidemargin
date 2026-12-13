@@ -310,6 +310,21 @@ export interface Settings {
   defaultTheme: "dark" | "light" | string;
   retentionDays: number;
   defaultHeadroomDays: number;
+  snapshotHour: number;
+  reportHour: number;
+  weeklyReportEnabled: boolean;
+  reportWebhookEnv: string;
+  reportWebhookKind: "feishu" | "slack" | "json" | string;
+}
+
+export interface ReportArchiveMeta {
+  id: string;
+  title: string;
+  period: string;
+  generatedAt: string;
+  summary: string;
+  deliveryStatus: "sent" | "failed" | "not_configured" | "pending" | string;
+  deliveryMessage?: string;
 }
 
 export interface BuildInfo {

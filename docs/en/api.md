@@ -48,12 +48,24 @@ Sessions last 12 hours, or 7 days with `remember: true`.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/api/tasks?limit=50` | `view` | recent task runs |
-| POST | `/api/tasks/run` | `resources:manage` | run `snapshot_daily` now |
-| GET | `/api/report.md` | `view` | Markdown report as an attachment |
-| GET | `/api/report.html` | `view` | standalone, print-ready HTML report |
+| GET | `/api/tasks?limit=50` | `view` | recent runs, including `snapshot_daily` and `report_weekly` |
+| POST | `/api/tasks/run` | `resources:manage` | run `snapshot_daily` or `report_weekly` now |
+| GET | `/api/reports?limit=20` | `view` | weekly report archive (metadata only) |
+| GET | `/api/reports/{id}` | `view` | one archive with Markdown / HTML bodies |
+| GET | `/api/reports/{id}/markdown` | `view` | archived Markdown download |
+| GET | `/api/reports/{id}/html` | `view` | archived HTML for print or email |
+| GET | `/api/report.md` | `view` | current ISO-week Markdown |
+| GET | `/api/report.html` | `view` | current ISO-week standalone HTML |
 
-Manual and scheduled runs share the same `Refresh → collect → snapshot → task_run` path. A concurrent run returns `409`. The daily job runs at 02:00 server-local time, catches up once after a restart when today has no successful run, and retries a failed run up to three times.
+Manual and scheduled runs share the same task path. A concurrent run of the same task returns `409`.
+
+- Daily snapshots run at `snapshotHour` (default 02:00 server-local), catch up once after a restart when today has no successful run, and retry a failed run up to three times.
+- Weekly reports run on Monday at `reportHour` (default 08:00). The report is written to `report_archives` before delivery, then sent according to `reportWebhookKind` (`feishu` / `slack` / `json`). Only the environment variable name `reportWebhookEnv` is stored; the URL is injected at deploy time. With no URL, the report is archived without delivery.
+- A webhook failure keeps the archived document downloadable and marks the task failed for the retry path.
+
+![Task and report settings: schedule, weekly toggle and webhook env var](/screenshots/settings-automation.png)
+
+![Weekly report archive and delivery status](/screenshots/reports-archive.png)
 
 ## Reviews
 
@@ -109,6 +121,8 @@ Approval and rejection require `reviews:approve`, currently granted to `admin` o
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
 | GET | `/api/settings` | `view` | instance settings |
 | PUT | `/api/settings` | `settings:manage` | update settings |
+
+Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv` and `reportWebhookKind`. Schedule changes take effect on the next tick without a restart.
 | POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 
 Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
