@@ -1,6 +1,6 @@
 # 架构与集成
 
-![TideMargin 架构：React SPA、Go API、认证与 RBAC、容量评审、SQLite、连接器注册表、Prometheus](/architecture-light.svg)
+![TideMargin 架构：React SPA、Go API、认证与 RBAC、任务运行器、容量评审、SQLite、连接器注册表、Prometheus](/architecture-light.svg)
 
 > 上图由 [Archify](https://github.com/tt-a1i/archify) 基于仓库源码生成；浅色/深色 SVG 在 `docs/public/`，也可以打开[交互式架构图](/architecture-explorer.html)。
 

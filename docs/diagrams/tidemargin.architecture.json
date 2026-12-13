@@ -4,13 +4,13 @@
   "meta": {
     "title": "TideMargin 容量评审架构",
     "locale": "zh-CN",
-    "output": ".archify/architecture-tidemargin-20261213-2050/tidemargin-architecture.html",
+    "output": ".archify/architecture-tidemargin-20261213-2100/tidemargin-architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/fadewalk/tidemargin",
       "provider": "github",
       "link_mode": "web",
-      "revision": "ce1cf56c177f5ea1599d8a88ada3cae5943e2ac8"
+      "revision": "a56886c6c752097fc95291e3f1d5a4a4e083bc90"
     }
   },
   "layout": {
@@ -178,7 +178,7 @@
         {
           "path": "internal/api/tasks.go",
           "line": 15,
-          "end_line": 60
+          "end_line": 55
         }
       ]
     },
