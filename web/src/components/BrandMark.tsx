@@ -10,7 +10,7 @@ export function BrandMark({ size = 20 }: { size?: number }) {
         strokeLinecap="round"
         opacity=".6"
       />
-      <circle cx="17.9" cy="10.7" r="1.3" fill="#F0BE7C" />
+      <circle cx="17.9" cy="10.7" r="1.3" fill="#E8B56A" />
     </svg>
   );
 }

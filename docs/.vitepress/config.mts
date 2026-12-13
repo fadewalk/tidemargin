@@ -137,7 +137,8 @@ export default defineConfig({
   sitemap: { hostname: site },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/tidemargin/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#0f766e' }],
+    ['meta', { name: 'theme-color', content: '#f5f3ed' }],
+    ['script', {}, "try{if(!localStorage.getItem('vitepress-theme-appearance'))localStorage.setItem('vitepress-theme-appearance','light')}catch(e){}"],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'TideMargin' }],
     ['meta', { property: 'og:title', content: 'TideMargin — 容量评审，不是容量大盘' }],

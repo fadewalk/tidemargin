@@ -30,7 +30,7 @@ export function Dot({ level }: { level: Level }) {
               : level === "normal"
                 ? "var(--accent)"
                 : "var(--muted-2)",
-        boxShadow: level === "high" ? "0 0 8px rgba(244,123,134,.6)" : undefined,
+        boxShadow: level === "high" ? "0 0 8px rgba(240,138,149,.6)" : undefined,
       }}
     />
   );

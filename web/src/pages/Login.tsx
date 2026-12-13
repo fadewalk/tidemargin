@@ -77,7 +77,7 @@ function AuthShell({ children, setup }: { children: React.ReactNode; setup?: boo
           </div>
           {children}
           <div className="auth-foot">
-            <span>TideMargin v0.6.1</span>
+            <span>TideMargin v0.6.2</span>
             <span>容量评审 · 不是容量大盘</span>
           </div>
         </div>

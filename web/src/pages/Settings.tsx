@@ -24,7 +24,7 @@ type Tab = "general" | "connectors" | "storage";
 const defaults: SettingsShape = {
   orgName: "示例集团",
   refreshSeconds: 30,
-  defaultTheme: "dark",
+  defaultTheme: "light",
   retentionDays: 90,
   defaultHeadroomDays: 30,
 };
@@ -146,7 +146,7 @@ export function Settings() {
                       <Segmented
                         value={form.defaultTheme}
                         onChange={(value) => update("defaultTheme", value)}
-                        options={[{ value: "dark", label: "深色" }, { value: "light", label: "浅色" }]}
+                        options={[{ value: "light", label: "浅色" }, { value: "dark", label: "深色" }]}
                       />
                     </Field>
                     <Field label="默认目标余量" required hint="天；新资源的初始值">

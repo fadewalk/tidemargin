@@ -392,7 +392,7 @@ func (s *Store) DeleteResourceSpec(ctx context.Context, id string) error {
 
 func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 	out := model.Settings{
-		OrgName: "示例集团", RefreshSeconds: 30, DefaultTheme: "dark",
+		OrgName: "示例集团", RefreshSeconds: 30, DefaultTheme: "light",
 		RetentionDays: 90, DefaultHeadroom: 30,
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
@@ -508,11 +508,11 @@ func (s *Store) SeedFromConfig(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 	settings := normalizeSettings(model.Settings{
-		OrgName: firstGroup(cfg.Resources), RefreshSeconds: 30, DefaultTheme: "dark",
+		OrgName: firstGroup(cfg.Resources), RefreshSeconds: 30, DefaultTheme: "light",
 		RetentionDays: 90, DefaultHeadroom: 30,
 	})
 	for key, value := range map[string]string{
-		"orgName": settings.OrgName, "refreshSeconds": "30", "defaultTheme": "dark",
+		"orgName": settings.OrgName, "refreshSeconds": "30", "defaultTheme": settings.DefaultTheme,
 		"retentionDays": "90", "defaultHeadroomDays": "30",
 	} {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)`, key, value); err != nil {
@@ -613,7 +613,7 @@ func normalizeSettings(settings model.Settings) model.Settings {
 		settings.RefreshSeconds = 30
 	}
 	if settings.DefaultTheme == "" {
-		settings.DefaultTheme = "dark"
+		settings.DefaultTheme = "light"
 	}
 	if settings.RetentionDays == 0 {
 		settings.RetentionDays = 90

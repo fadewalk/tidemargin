@@ -9,7 +9,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "dark",
+  theme: "light",
   toggle: () => undefined,
 });
 
@@ -17,14 +17,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     const fromURL = new URLSearchParams(window.location.search).get("theme");
     if (fromURL === "light" || fromURL === "dark") return fromURL;
-    const saved = localStorage.getItem("tidemargin.theme");
-    return saved === "light" ? "light" : "dark";
+    const saved = localStorage.getItem("tidemargin.theme.v2");
+    return saved === "dark" ? "dark" : "light";
   });
 
   useEffect(() => {
     const fromURL = new URLSearchParams(window.location.search).get("theme");
     if (fromURL === "light" || fromURL === "dark") return;
-    if (localStorage.getItem("tidemargin.theme")) return;
+    if (localStorage.getItem("tidemargin.theme.v2")) return;
     let cancelled = false;
     api
       .settings()
@@ -41,7 +41,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("tidemargin.theme", theme);
+    localStorage.setItem("tidemargin.theme.v2", theme);
   }, [theme]);
 
   return (

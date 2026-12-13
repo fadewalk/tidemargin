@@ -1,47 +1,47 @@
 :root {
   --vp-font-family-base: "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --vp-font-family-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --vp-c-brand-1: #0f766e;
-  --vp-c-brand-2: #0d9488;
-  --vp-c-brand-3: #14b8a6;
-  --vp-c-brand-soft: rgba(20, 184, 166, 0.14);
-  --vp-c-bg: #f4f3ed;
-  --vp-c-bg-alt: #eceae2;
-  --vp-c-bg-elv: #fffefa;
-  --vp-c-divider: rgba(15, 118, 110, 0.14);
+  --vp-c-brand-1: #3157d5;
+  --vp-c-brand-2: #2445b5;
+  --vp-c-brand-3: #4c70e8;
+  --vp-c-brand-soft: rgba(49, 87, 213, 0.14);
+  --vp-c-bg: #f5f3ed;
+  --vp-c-bg-alt: #edeae3;
+  --vp-c-bg-elv: #fffdf8;
+  --vp-c-divider: rgba(49, 87, 213, 0.14);
   --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(120deg, #0f766e 6%, #0d9488 52%, #2dd4bf 100%);
-  --vp-home-hero-image-background-image: radial-gradient(circle at 50% 45%, rgba(45, 212, 191, 0.30), rgba(232, 181, 106, 0.12) 54%, transparent 72%);
+  --vp-home-hero-name-background: linear-gradient(120deg, #1d2f6e 6%, #3157d5 52%, #6f8cf0 100%);
+  --vp-home-hero-image-background-image: radial-gradient(circle at 50% 45%, rgba(49, 87, 213, 0.22), rgba(169, 104, 26, 0.10) 54%, transparent 72%);
   --vp-home-hero-image-filter: blur(44px);
 }
 
 .dark {
-  --vp-c-brand-1: #5ed6c0;
-  --vp-c-brand-2: #8ae8d8;
-  --vp-c-brand-3: #2dd4bf;
-  --vp-c-brand-soft: rgba(94, 214, 192, 0.12);
-  --vp-c-bg: #17251f;
-  --vp-c-bg-alt: #121d18;
-  --vp-c-bg-elv: #20332a;
-  --vp-c-divider: rgba(190, 220, 209, 0.14);
-  --vp-home-hero-name-background: linear-gradient(120deg, #8ae8d8 8%, #5ed6c0 46%, #f0c48a 96%);
+  --vp-c-brand-1: #93a9ff;
+  --vp-c-brand-2: #b6c4ff;
+  --vp-c-brand-3: #6f8cf0;
+  --vp-c-brand-soft: rgba(147, 169, 255, 0.12);
+  --vp-c-bg: #1e2026;
+  --vp-c-bg-alt: #181a1f;
+  --vp-c-bg-elv: #262932;
+  --vp-c-divider: rgba(226, 228, 235, 0.14);
+  --vp-home-hero-name-background: linear-gradient(120deg, #b6c4ff 8%, #93a9ff 46%, #f0c48a 96%);
 }
 
 body {
   background-image:
-    radial-gradient(ellipse 80% 44% at 50% -8%, rgba(45, 212, 191, 0.10), transparent 60%),
-    radial-gradient(ellipse 50% 30% at 95% 8%, rgba(232, 181, 106, 0.09), transparent 60%),
-    linear-gradient(rgba(15, 118, 110, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 118, 110, 0.035) 1px, transparent 1px);
+    radial-gradient(ellipse 80% 44% at 50% -8%, rgba(49, 87, 213, 0.09), transparent 60%),
+    radial-gradient(ellipse 50% 30% at 95% 8%, rgba(169, 104, 26, 0.08), transparent 60%),
+    linear-gradient(rgba(49, 87, 213, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(49, 87, 213, 0.03) 1px, transparent 1px);
   background-size: auto, auto, 44px 44px, 44px 44px;
 }
 
 .dark body {
   background-image:
-    radial-gradient(ellipse 80% 44% at 50% -8%, rgba(94, 214, 192, 0.13), transparent 60%),
-    radial-gradient(ellipse 50% 30% at 95% 8%, rgba(232, 181, 106, 0.07), transparent 60%),
-    linear-gradient(rgba(190, 220, 209, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(190, 220, 209, 0.045) 1px, transparent 1px);
+    radial-gradient(ellipse 80% 44% at 50% -8%, rgba(147, 169, 255, 0.11), transparent 60%),
+    radial-gradient(ellipse 50% 30% at 95% 8%, rgba(230, 187, 124, 0.06), transparent 60%),
+    linear-gradient(rgba(226, 228, 235, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(226, 228, 235, 0.04) 1px, transparent 1px);
 }
 
 .VPNavBar {
@@ -76,12 +76,12 @@ body {
   max-width: 560px !important;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 24%, transparent);
-  box-shadow: 0 24px 70px rgba(7, 20, 17, 0.20), 0 2px 0 rgba(255,255,255,.35) inset;
+  box-shadow: 0 24px 70px rgba(31, 35, 48, 0.18), 0 2px 0 rgba(255,255,255,.35) inset;
   background: var(--vp-c-bg-elv);
 }
 
 .dark .VPHero .image-src {
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(94, 214, 192, 0.12);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(147, 169, 255, 0.12);
 }
 
 .VPFeature {
@@ -94,7 +94,7 @@ body {
 .VPFeature:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--vp-c-brand-1) 30%, transparent) !important;
-  box-shadow: 0 16px 40px rgba(7, 20, 17, 0.10);
+  box-shadow: 0 16px 40px rgba(31, 35, 48, 0.08);
 }
 
 .VPFeature .icon {
@@ -121,7 +121,7 @@ body {
 
 .vp-doc div[class*='language-'] {
   border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 13%, transparent);
-  box-shadow: 0 8px 26px rgba(7, 20, 17, 0.06);
+  box-shadow: 0 8px 26px rgba(31, 35, 48, 0.05);
 }
 
 .tm-strip {
