@@ -19,17 +19,19 @@ import (
 	"github.com/fadewalk/tidemargin/internal/demo"
 	"github.com/fadewalk/tidemargin/internal/model"
 	"github.com/fadewalk/tidemargin/internal/store"
+	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.7.0"
+const Version = "0.8.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
 type Server struct {
-	provider model.Provider
-	store    *store.Store
-	registry *connector.Registry
-	auth     *auth.Service
+	provider   model.Provider
+	store      *store.Store
+	registry   *connector.Registry
+	auth       *auth.Service
+	taskRunner *tasks.Runner
 }
 
 // New returns a read-only Server. A nil provider falls back to the synthetic
@@ -51,7 +53,19 @@ func NewManaged(provider model.Provider, st *store.Store, reg *connector.Registr
 	if reg == nil {
 		reg = connector.DefaultRegistry()
 	}
-	return &Server{provider: provider, store: st, registry: reg}
+	server := &Server{provider: provider, store: st, registry: reg}
+	if st != nil {
+		if refresher, ok := provider.(tasks.Provider); ok {
+			server.taskRunner = tasks.NewRunner(refresher, st)
+		}
+	}
+	return server
+}
+
+// TaskRunner exposes the same runner the HTTP API uses so main can start the
+// scheduler without creating a second, racing runner.
+func (s *Server) TaskRunner() *tasks.Runner {
+	return s.taskRunner
 }
 
 // WithAuth enables cookie-session authentication and role checks. Without it
@@ -87,6 +101,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/reviews/{id}", s.require(auth.PermWriteReviews, s.deleteReview))
 	mux.Handle("POST /api/reviews/{id}/transition", s.require(auth.PermWriteReviews, s.transitionReview))
 	mux.Handle("GET /api/report", s.require(auth.PermView, s.report))
+	mux.Handle("GET /api/report.md", s.require(auth.PermView, s.reportMarkdown))
+	mux.Handle("GET /api/report.html", s.require(auth.PermView, s.reportHTML))
+	mux.Handle("GET /api/tasks", s.require(auth.PermView, s.taskRuns))
 	mux.Handle("GET /api/sources", s.require(auth.PermView, s.sources))
 	mux.Handle("POST /api/what-if", s.require(auth.PermView, s.whatIf))
 	mux.Handle("GET /api/connectors", s.require(auth.PermView, s.connectors))
@@ -106,6 +123,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("PUT /api/resource-specs/{id}", s.require(auth.PermManageResources, s.updateResourceSpec))
 	mux.Handle("DELETE /api/resource-specs/{id}", s.require(auth.PermManageResources, s.deleteResourceSpec))
 	mux.Handle("PUT /api/settings", s.require(auth.PermManageSettings, s.saveSettings))
+	mux.Handle("POST /api/tasks/run", s.require(auth.PermManageResources, s.runTask))
 	mux.Handle("POST /api/admin/reload", s.require(auth.PermManageSources, s.adminReload))
 
 	// Identity administration.
@@ -303,12 +321,7 @@ func (s *Server) hydrateReview(resources []model.Resource, rv model.Review) mode
 }
 
 func (s *Server) report(w http.ResponseWriter, r *http.Request) {
-	ds := s.provider.Snapshot(r.Context())
-	if s.store != nil {
-		writeJSON(w, http.StatusOK, demo.ReportFor(ds.Resources, s.reviewsFor(r.Context(), ds)))
-		return
-	}
-	writeJSON(w, http.StatusOK, ds.Report)
+	writeJSON(w, http.StatusOK, s.currentReport(r.Context()))
 }
 
 func (s *Server) sources(w http.ResponseWriter, r *http.Request) {

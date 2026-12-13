@@ -50,6 +50,23 @@
 | `dataQuality` | 快照采集时的 good / partial / stale |
 | `recordedAt` | 写入时间 |
 
+### TaskRun
+
+一次快照任务的运行记录。手动运行与定时调度共用，不把“有没有跑”留给日志。
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `TR-YYYYMMDD-HHMMSS-XXXX` |
+| `kind` | 当前为 `snapshot_daily` |
+| `trigger` | `manual` / `scheduler` |
+| `status` | `running` / `success` / `failed` |
+| `startedAt` / `finishedAt` | 开始与结束时间 |
+| `durationMs` | 耗时，毫秒 |
+| `resources` | 本次重算的资源数，含 unknown |
+| `message` | 人类可读的结果或失败原因 |
+
+任务运行器先写 `running`，再刷新数据源、重算资源并写快照，最后写 `success` / `failed`。`TryLock` 保证同一时刻只有一个任务在跑；调度器按服务器本地时间 02:00 触发，当天已有成功记录时跳过。
+
 ### Review
 
 | 字段 | 说明 |

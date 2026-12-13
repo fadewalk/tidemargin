@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Printer } from "lucide-react";
+import { Download, ExternalLink, Printer } from "lucide-react";
 import { api } from "../api";
 import type { Report } from "../types";
 import { CapacityBand } from "../components/CapacityBand";
@@ -24,9 +24,17 @@ export function Reports() {
           <h1 className="page-title">容量报告</h1>
           <p className="page-sub">这不是截图，是一份可以直接发出去的评审文档。</p>
         </div>
-        <button className="btn" onClick={() => window.print()}>
-          <Printer size={14} /> 打印 / 导出
-        </button>
+        <div className="row">
+          <a className="btn btn-ghost" href="/api/report.md" download>
+            <Download size={14} /> Markdown
+          </a>
+          <a className="btn btn-ghost" href="/api/report.html" target="_blank" rel="noreferrer">
+            <ExternalLink size={14} /> HTML
+          </a>
+          <button className="btn" onClick={() => window.print()}>
+            <Printer size={14} /> 打印
+          </button>
+        </div>
       </div>
 
       <div className="report-cover">
@@ -102,7 +110,7 @@ export function Reports() {
       </section>
 
       <div className="small muted-2 section-gap">
-        报告由 CapacityBand 生成。所有数字可追溯到资源详情页的查询与样本。
+        报告由 CapacityBand 生成。所有数字可追溯到资源详情页的查询与样本；Markdown 适合入库，HTML 适合邮件或打印。
       </div>
     </div>
   );

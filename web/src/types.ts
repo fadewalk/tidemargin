@@ -84,6 +84,20 @@ export interface SnapshotHistory {
   points: ResourceSnapshot[];
 }
 
+export type TaskStatus = "running" | "success" | "failed";
+
+export interface TaskRun {
+  id: string;
+  kind: "snapshot_daily" | string;
+  trigger: "manual" | "scheduler" | string;
+  status: TaskStatus;
+  startedAt: string;
+  finishedAt?: string;
+  durationMs: number;
+  resources: number;
+  message?: string;
+}
+
 export interface ReviewInput {
   title: string;
   summary: string;

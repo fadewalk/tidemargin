@@ -45,7 +45,9 @@ curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
 | GET | `/api/resources?domain=&level=&q=` | `view` | 资源列表，可按域、水位、关键字过滤 |
 | GET | `/api/resources/{id}` | `view` | 资源详情，含 series / forecast / evidence |
 | GET | `/api/resources/{id}/snapshots?days=90` | `view` | 每日容量快照、保留天数与首末日期 |
-| GET | `/api/report` | `view` | 周报 |
+| GET | `/api/report` | `view` | 当前 ISO 周周报 JSON |
+| GET | `/api/report.md` | `view` | 周报 Markdown 下载 |
+| GET | `/api/report.html` | `view` | 周报独立 HTML（打印/邮件） |
 | POST | `/api/what-if` | `view` | 扩容 / 增长沙盘 |
 
 ```bash
@@ -55,6 +57,19 @@ curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level
 `headroomDays` 是由 P95 水位、日均增速和安全余量推导的估算值，不是 SLA 承诺。`evidence` 保留查询、窗口、步长、样本覆盖和计算时间，便于复算。
 
 `/api/resources/{id}/snapshots` 不传 `days` 时使用实例设置里的保留天数；返回的 `points` 按日期升序。快照由采集器在成功查询后写入，重复刷新会覆盖同一天，不会重复计数。
+
+## 任务与导出
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | `/api/tasks?limit=50` | `view` | 最近任务运行记录 |
+| POST | `/api/tasks/run` | `resources:manage` | 立即运行 `snapshot_daily` |
+| GET | `/api/report.md` | `view` | 周报 Markdown，`Content-Disposition: attachment` |
+| GET | `/api/report.html` | `view` | 独立 HTML 报告，`inline`，适合打印或邮件 |
+
+手动运行与定时调度共用一条 `Refresh → 采集 → 写快照 → 记录 task_run` 链路；并发运行时返回 `409`。每日任务按服务器本地时间 02:00 执行，服务重启后当天没有成功记录会补跑一次，失败最多重试 3 次。
+
+![周报 HTML 导出：摘要、高风险资源与本周决策](/screenshots/report-export.png)
 
 ## 评审
 

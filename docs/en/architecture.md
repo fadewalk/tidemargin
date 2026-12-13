@@ -87,6 +87,16 @@ The UI renders the source form from `ConfigFields`. A `planned` connector is vis
 
 See [Identity and access](./security.md) for the full permission matrix.
 
+## Task runs and report export
+
+v0.8 adds a small operational plane:
+
+- `task_runs` stores every snapshot run: kind, trigger, status, start/finish, duration, resource count and message. Manual and scheduled runs share the table.
+- `internal/tasks.Runner` depends only on `Provider.Refresh` and a narrow task store. The HTTP "run now" path and the scheduler execute the same function.
+- The scheduler checks every minute, runs after 02:00 server-local time, catches up once after a restart if today has no successful run, and retries a failed run up to three times with 2s/4s backoff.
+- `TryLock` makes concurrent runs return `409` instead of writing two overlapping snapshots.
+- Reports follow the current ISO week. `GET /api/report.md` returns Markdown for storage; `GET /api/report.html` returns standalone, print-ready HTML.
+
 ## Build and run
 
 ```bash

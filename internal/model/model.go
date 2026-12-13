@@ -119,6 +119,21 @@ type SnapshotHistory struct {
 	Points        []ResourceSnapshot `json:"points"`
 }
 
+// TaskRun is one execution of an operational job. The scheduler and the manual
+// "run now" button write the same rows, so an audit never has to guess whether a
+// snapshot came from a cron or a human.
+type TaskRun struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Trigger    string `json:"trigger"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+	DurationMs int64  `json:"durationMs"`
+	Resources  int    `json:"resources"`
+	Message    string `json:"message,omitempty"`
+}
+
 // Impact is the decision delta a review proposes.
 type Impact struct {
 	CostDelta  string `json:"costDelta"`

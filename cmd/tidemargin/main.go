@@ -22,6 +22,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/connector"
 	"github.com/fadewalk/tidemargin/internal/live"
 	"github.com/fadewalk/tidemargin/internal/store"
+	"github.com/fadewalk/tidemargin/internal/tasks"
 	"github.com/fadewalk/tidemargin/web"
 )
 
@@ -89,7 +90,11 @@ func main() {
 	go cleanupSessions(authService)
 
 	mux := http.NewServeMux()
-	api.NewManaged(provider, st, registry).WithAuth(authService).Register(mux)
+	server := api.NewManaged(provider, st, registry)
+	if runner := server.TaskRunner(); runner != nil {
+		runner.StartScheduler(context.Background(), tasks.DefaultHour)
+	}
+	server.WithAuth(authService).Register(mux)
 	mux.Handle("/", spaHandler{fs: fs, files: http.FileServer(fs)})
 
 	resourceCount := 0

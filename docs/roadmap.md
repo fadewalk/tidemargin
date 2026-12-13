@@ -80,8 +80,9 @@
 ## M4 · 可运营（v0.7，进行中）
 
 - [x] `resource_snapshots`：每日聚合、保留策略生效、趋势与预测使用历史数据。
-- [ ] `tasks`：每日快照任务、失败重试、任务状态与补采。
-- 周报导出 Markdown/HTML，推送飞书/Slack。
+- [x] `tasks`：每日快照任务、失败重试、任务状态与运行历史。
+- [x] 周报导出 Markdown/HTML；报告页提供导出入口。
+- [ ] 周报定时推送飞书 / Slack / 邮件。
 - PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
 - LDAP group → role 映射、审批组、OIDC / SSO。
 - 首次初始化 token 或 loopback 限制。

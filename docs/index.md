@@ -29,6 +29,9 @@ features:
   - icon: 🗂️
     title: 快照留证
     details: 每日聚合写入 resource_snapshots，保留策略生效；趋势与预测使用历史数据，数据源抖动不丢证据。
+  - icon: 🗓️
+    title: 任务与报告
+    details: 每日快照任务有状态、重试和运行历史；周报按 ISO 周生成，可导出 Markdown 或独立 HTML。
   - icon: ✅
     title: 评审闭环
     details: 扩容、回收、迁移走 draft → pending → approved / rejected → executed，全程留痕。

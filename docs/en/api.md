@@ -35,12 +35,25 @@ Sessions last 12 hours, or 7 days with `remember: true`.
 | GET | `/api/resources?domain=&level=&q=` | `view` | filter the resource list |
 | GET | `/api/resources/{id}` | `view` | series, forecast and evidence for one resource |
 | GET | `/api/resources/{id}/snapshots?days=90` | `view` | daily snapshots, retention and date range |
-| GET | `/api/report` | `view` | weekly capacity report |
+| GET | `/api/report` | `view` | current ISO-week report JSON |
+| GET | `/api/report.md` | `view` | Markdown report download |
+| GET | `/api/report.html` | `view` | standalone HTML report for print/email |
 | POST | `/api/what-if` | `view` | scale / growth scenario |
 
 `headroomDays` is an estimate derived from P95 level, daily growth and safety margin, not an SLA guarantee. `evidence` keeps the query, window, step, sample coverage and computation time.
 
 `/api/resources/{id}/snapshots` uses the instance retention setting when `days` is omitted; `points` are ordered by date. The collector upserts one row per resource per day, so repeated refreshes do not duplicate history.
+
+## Tasks and exports
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/api/tasks?limit=50` | `view` | recent task runs |
+| POST | `/api/tasks/run` | `resources:manage` | run `snapshot_daily` now |
+| GET | `/api/report.md` | `view` | Markdown report as an attachment |
+| GET | `/api/report.html` | `view` | standalone, print-ready HTML report |
+
+Manual and scheduled runs share the same `Refresh → collect → snapshot → task_run` path. A concurrent run returns `409`. The daily job runs at 02:00 server-local time, catches up once after a restart when today has no successful run, and retries a failed run up to three times.
 
 ## Reviews
 

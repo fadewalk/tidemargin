@@ -14,6 +14,7 @@ import type {
   Settings,
   SourceConfig,
   SourceView,
+  TaskRun,
   WhatIfResponse,
   User,
   ReviewInput,
@@ -83,6 +84,8 @@ export const api = {
     send<Review>(`/api/reviews/${encodeURIComponent(id)}/transition`, "POST", { status, note }),
   deleteReview: (id: string) => send<void>(`/api/reviews/${encodeURIComponent(id)}`, "DELETE"),
   report: () => get<Report>("/api/report"),
+  tasks: (limit = 50) => get<TaskRun[]>(`/api/tasks?limit=${limit}`),
+  runTask: (kind = "snapshot_daily") => send<TaskRun>("/api/tasks/run", "POST", { kind }),
   sources: () => get<DataSource[]>("/api/sources"),
   whatIf: (resourceId: string, addCapacity: number, loadGrowthPct: number) =>
     send<WhatIfResponse>("/api/what-if", "POST", { resourceId, addCapacity, loadGrowthPct }),

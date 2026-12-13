@@ -10,6 +10,8 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 - **Identity**: local accounts, LDAP / AD, sessions, RBAC, user management, audit.
 - **Review workflow**: persistent drafts, submit, approve/reject, execute, withdraw/reopen, timeline.
 - **Daily snapshots**: per-resource P95/Max water level, retention enforcement, history-aware trend and forecast, and a resource history table.
+- **Task operations**: a persisted task-run log, a daily 02:00 snapshot job with three retries, and a manual run path from the task center.
+- **Report export**: dynamic ISO-week reports with Markdown and print-ready HTML exports.
 
 ## Next
 

@@ -11,6 +11,7 @@ import { ResourceDetail } from "./pages/ResourceDetail";
 import { Reviews } from "./pages/Reviews";
 import { ReviewDetail } from "./pages/ReviewDetail";
 import { Reports } from "./pages/Reports";
+import { Tasks } from "./pages/Tasks";
 import { Sources } from "./pages/Sources";
 import { Settings } from "./pages/Settings";
 import { Users } from "./pages/Users";
@@ -52,6 +53,7 @@ export default function App() {
             <Route path="reviews/:id" element={<ReviewDetail />} />
             <Route path="sources" element={<Sources />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="tasks" element={<Tasks />} />
             <Route path="settings" element={<RequirePermission permission="settings:manage"><Settings /></RequirePermission>} />
             <Route path="users" element={<RequirePermission permission="users:manage"><Users /></RequirePermission>} />
             <Route path="*" element={<Navigate to="/" replace />} />

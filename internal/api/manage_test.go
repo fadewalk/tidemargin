@@ -84,8 +84,23 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.7.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.8.0" {
 		t.Fatalf("health = %+v", health)
+	}
+
+	var tasks []model.TaskRun
+	doJSON(t, srv.URL+"/api/tasks", http.MethodGet, nil, http.StatusOK, &tasks)
+	if len(tasks) != 0 {
+		t.Fatalf("initial task runs = %+v", tasks)
+	}
+	var run model.TaskRun
+	doJSON(t, srv.URL+"/api/tasks/run", http.MethodPost, map[string]string{"kind": "snapshot_daily"}, http.StatusOK, &run)
+	if run.Status != "success" || run.Resources == 0 || run.ID == "" {
+		t.Fatalf("task run = %+v", run)
+	}
+	doJSON(t, srv.URL+"/api/tasks", http.MethodGet, nil, http.StatusOK, &tasks)
+	if len(tasks) != 1 || tasks[0].ID != run.ID {
+		t.Fatalf("task history = %+v", tasks)
 	}
 
 	var connectors []connector.Descriptor
@@ -115,6 +130,27 @@ func TestManagedAPI(t *testing.T) {
 	doJSON(t, srv.URL+"/api/resources/api/snapshots?days=90", http.MethodGet, nil, http.StatusOK, &history)
 	if history.ResourceID != "api" || history.Count != 1 || history.Points[0].P95 != 72 {
 		t.Fatalf("snapshot history = %+v", history)
+	}
+
+	mdResp, err := http.Get(srv.URL + "/api/report.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdBody, _ := io.ReadAll(mdResp.Body)
+	mdResp.Body.Close()
+	if mdResp.StatusCode != http.StatusOK || !strings.Contains(mdResp.Header.Get("Content-Type"), "text/markdown") ||
+		!strings.Contains(string(mdBody), "# 容量周报") {
+		t.Fatalf("markdown export: status=%d type=%q body=%s", mdResp.StatusCode, mdResp.Header.Get("Content-Type"), mdBody)
+	}
+	htmlResp, err := http.Get(srv.URL + "/api/report.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlBody, _ := io.ReadAll(htmlResp.Body)
+	htmlResp.Body.Close()
+	if htmlResp.StatusCode != http.StatusOK || !strings.Contains(htmlResp.Header.Get("Content-Type"), "text/html") ||
+		!strings.Contains(string(htmlBody), "<!doctype html>") || !strings.Contains(string(htmlBody), "TideMargin") {
+		t.Fatalf("html export: status=%d type=%q body=%s", htmlResp.StatusCode, htmlResp.Header.Get("Content-Type"), htmlBody)
 	}
 
 	var settings model.Settings

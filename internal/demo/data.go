@@ -507,6 +507,12 @@ func buildReviews() []model.Review {
 // deliberately generated, not hand-written: a report that drifts from the
 // numbers is worse than no report.
 func ReportFor(resources []model.Resource, reviews []model.Review) model.Report {
+	return ReportForAt(resources, reviews, time.Now())
+}
+
+// ReportForAt builds the same report for a specific instant. The report is
+// generated, not stored, so its week boundary must follow the caller's clock.
+func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Time) model.Report {
 	risks := make([]model.Resource, 0)
 	decisions := make([]model.Review, 0)
 	var highCount, lowHeadroom, pending, approved int
@@ -514,6 +520,7 @@ func ReportFor(resources []model.Resource, reviews []model.Review) model.Report 
 	var reclaimCPU, reclaimGB float64
 	var good, partial, stale int
 	var qualityNotes []string
+	decisionItems := make([]model.Review, 0)
 
 	for _, r := range resources {
 		switch r.Level {
@@ -552,6 +559,7 @@ func ReportFor(resources []model.Resource, reviews []model.Review) model.Report 
 		case "pending":
 			pending++
 			decisions = append(decisions, rv)
+			decisionItems = append(decisionItems, rv)
 		case "approved":
 			approved++
 			decisions = append(decisions, rv)
@@ -576,12 +584,9 @@ func ReportFor(resources []model.Resource, reviews []model.Review) model.Report 
 		conclusions = append(conclusions, fmt.Sprintf("数据质量：%d 个完整、%d 个部分、%d 个 stale；stale 资源不进入本周结论。", good, partial, stale))
 	}
 
-	decisionItems := make([]string, 0, len(decisions))
-	for _, rv := range decisions {
-		decisionItems = append(decisionItems, fmt.Sprintf("%s %s：%s，影响 %s。", rv.ID, rv.Title, rv.Status, rv.Impact.CostDelta))
-	}
-	if len(decisionItems) == 0 {
-		decisionItems = append(decisionItems, "本周没有待决策事项。")
+	pendingItems := make([]string, 0, len(decisionItems))
+	for _, rv := range decisionItems {
+		pendingItems = append(pendingItems, fmt.Sprintf("%s %s：%s，影响 %s。", rv.ID, rv.Title, rv.Status, rv.Impact.CostDelta))
 	}
 
 	reclaimItems := make([]string, 0, 3)
@@ -604,22 +609,45 @@ func ReportFor(resources []model.Resource, reviews []model.Review) model.Report 
 		qualityNotes = append(qualityNotes, "所有资源样本完整，数据质量良好。")
 	}
 
+	weekday := int(now.Weekday())
+	if weekday == 0 {
+		weekday = 7
+	}
+	weekStart := now.AddDate(0, 0, -(weekday - 1))
+	weekEnd := weekStart.AddDate(0, 0, 6)
+	isoYear, isoWeek := now.ISOWeek()
+	reclaimText := "暂无可回收容量"
+	switch {
+	case reclaimGB > 0 && reclaimCPU > 0:
+		reclaimText = fmt.Sprintf("约 %.0f GB 存储与 %.0f vCPU", reclaimGB, reclaimCPU)
+	case reclaimGB > 0:
+		reclaimText = fmt.Sprintf("约 %.0f GB 存储", reclaimGB)
+	case reclaimCPU > 0:
+		reclaimText = fmt.Sprintf("约 %.0f vCPU", reclaimCPU)
+	}
+
 	return model.Report{
-		ID:          "WR-2026-W50",
-		Title:       "容量周报 · 2026-W50",
-		Period:      "2026-12-07 — 2026-12-13",
-		GeneratedAt: "2026-12-13T09:00:00Z",
-		Summary: fmt.Sprintf("本周 %d 个资源处于高水位，其中 %d 个余量不足 7 天；%d 个资源可回收，约 %.0f GB 存储与 %.0f vCPU。待决策 %d 项，已批准 %d 项。",
-			highCount, lowHeadroom, reclaimCount, reclaimGB, reclaimCPU, pending, approved),
-		Sections: []model.ReportSection{
-			{Title: "本周结论", Items: conclusions},
-			{Title: "需要决策", Items: decisionItems},
-			{Title: "可以回收", Items: reclaimItems},
-			{Title: "数据质量", Items: qualityNotes},
-		},
+		ID:          fmt.Sprintf("WR-%d-W%02d", isoYear, isoWeek),
+		Title:       fmt.Sprintf("容量周报 · %d-W%02d", isoYear, isoWeek),
+		Period:      fmt.Sprintf("%s — %s", weekStart.Format("2006-01-02"), weekEnd.Format("2006-01-02")),
+		GeneratedAt: now.UTC().Format(time.RFC3339),
+		Summary: fmt.Sprintf("本周 %d 个资源处于高水位，其中 %d 个余量不足 7 天；%d 个资源可回收，%s。待决策 %d 项，已批准 %d 项。",
+			highCount, lowHeadroom, reclaimCount, reclaimText, pending, approved),
+		Sections:  reportSections(conclusions, pendingItems, reclaimItems, qualityNotes),
 		Risks:     risks,
 		Decisions: decisions,
 	}
+}
+
+func reportSections(conclusions, pendingItems, reclaimItems, qualityNotes []string) []model.ReportSection {
+	sections := []model.ReportSection{{Title: "本周结论", Items: conclusions}}
+	if len(pendingItems) > 0 {
+		sections = append(sections, model.ReportSection{Title: "待决策", Items: pendingItems})
+	}
+	return append(sections,
+		model.ReportSection{Title: "可以回收", Items: reclaimItems},
+		model.ReportSection{Title: "数据质量", Items: qualityNotes},
+	)
 }
 
 func formatNum(v float64) string {

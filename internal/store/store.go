@@ -181,6 +181,19 @@ func (s *Store) migrate() error {
 			PRIMARY KEY(resource_id, date)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_resource_snapshots_date ON resource_snapshots(date)`,
+		`CREATE TABLE IF NOT EXISTS task_runs (
+			id TEXT PRIMARY KEY,
+			kind TEXT NOT NULL,
+			trigger TEXT NOT NULL,
+			status TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			finished_at TEXT NOT NULL DEFAULT '',
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			resources INTEGER NOT NULL DEFAULT 0,
+			message TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_runs_started_at ON task_runs(started_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_task_runs_kind_started_at ON task_runs(kind, started_at)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -459,6 +472,76 @@ func (s *Store) SaveResourceSnapshots(ctx context.Context, points []model.Resour
 		return err
 	}
 	return tx.Commit()
+}
+
+// CreateTaskRun records a task before work starts so a crash leaves a
+// visible running row rather than a silent gap.
+func (s *Store) CreateTaskRun(ctx context.Context, run model.TaskRun) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO task_runs
+		(id, kind, trigger, status, started_at, finished_at, duration_ms, resources, message)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		run.ID, run.Kind, run.Trigger, run.Status, run.StartedAt, run.FinishedAt,
+		run.DurationMs, run.Resources, run.Message)
+	return err
+}
+
+// FinishTaskRun writes the terminal state of a run.
+func (s *Store) FinishTaskRun(ctx context.Context, run model.TaskRun) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE task_runs SET status = ?, finished_at = ?,
+		duration_ms = ?, resources = ?, message = ? WHERE id = ?`,
+		run.Status, run.FinishedAt, run.DurationMs, run.Resources, run.Message, run.ID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ListTaskRuns returns newest first.
+func (s *Store) ListTaskRuns(ctx context.Context, limit int) ([]model.TaskRun, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, trigger, status, started_at,
+		finished_at, duration_ms, resources, message FROM task_runs
+		ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.TaskRun, 0)
+	for rows.Next() {
+		var run model.TaskRun
+		if err := rows.Scan(&run.ID, &run.Kind, &run.Trigger, &run.Status, &run.StartedAt,
+			&run.FinishedAt, &run.DurationMs, &run.Resources, &run.Message); err != nil {
+			return nil, err
+		}
+		out = append(out, run)
+	}
+	return out, rows.Err()
+}
+
+// LatestTaskRun returns the most recent run of a kind, if any.
+func (s *Store) LatestTaskRun(ctx context.Context, kind string) (model.TaskRun, error) {
+	var run model.TaskRun
+	err := s.db.QueryRowContext(ctx, `SELECT id, kind, trigger, status, started_at,
+		finished_at, duration_ms, resources, message FROM task_runs
+		WHERE kind = ? ORDER BY started_at DESC, id DESC LIMIT 1`, kind).
+		Scan(&run.ID, &run.Kind, &run.Trigger, &run.Status, &run.StartedAt,
+			&run.FinishedAt, &run.DurationMs, &run.Resources, &run.Message)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.TaskRun{}, ErrNotFound
+	}
+	if err != nil {
+		return model.TaskRun{}, err
+	}
+	return run, nil
 }
 
 // ListResourceSnapshots returns daily rows in chronological order. The

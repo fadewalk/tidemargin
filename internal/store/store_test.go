@@ -185,3 +185,52 @@ func TestResourceSnapshotsRetentionAndUpsert(t *testing.T) {
 		t.Fatalf("upsert result should keep capacity basis = %+v", got)
 	}
 }
+
+func TestTaskRunsCreateFinishAndLatest(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	first := model.TaskRun{
+		ID: "TR-1", Kind: "snapshot_daily", Trigger: "scheduler", Status: "running",
+		StartedAt: "2026-12-13T02:00:00Z",
+	}
+	second := model.TaskRun{
+		ID: "TR-2", Kind: "snapshot_daily", Trigger: "manual", Status: "running",
+		StartedAt: "2026-12-13T03:00:00Z",
+	}
+	if err := st.CreateTaskRun(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateTaskRun(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	first.Status = "success"
+	first.FinishedAt = "2026-12-13T02:00:03Z"
+	first.DurationMs = 3000
+	first.Resources = 8
+	first.Message = "ok"
+	if err := st.FinishTaskRun(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := st.ListTaskRuns(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 || runs[0].ID != "TR-2" {
+		t.Fatalf("runs = %+v", runs)
+	}
+	latest, err := st.LatestTaskRun(ctx, "snapshot_daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.ID != "TR-2" || latest.Status != "running" {
+		t.Fatalf("latest = %+v", latest)
+	}
+	if _, err := st.LatestTaskRun(ctx, "missing"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing latest error = %v", err)
+	}
+}

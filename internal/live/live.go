@@ -338,6 +338,18 @@ func (p *Provider) Snapshot(ctx context.Context) model.Dataset {
 	return ds
 }
 
+// Refresh bypasses the short-lived read cache. The daily snapshot task uses it
+// so a scheduled run always re-evaluates the sources instead of reusing a page
+// render from seconds earlier.
+func (p *Provider) Refresh(ctx context.Context) model.Dataset {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ds := p.collect(ctx)
+	p.cached = &ds
+	p.cachedAt = time.Now()
+	return ds
+}
+
 func (p *Provider) collect(ctx context.Context) model.Dataset {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()

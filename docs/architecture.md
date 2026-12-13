@@ -161,7 +161,7 @@ type InventoryConnector interface {
 - 结果按 UTC 天聚合 P95/Max，并记录 `samples / expected` 作为数据质量。
 - 详见 [数据源与连接器](data-sources.md)。
 
-## v0.7 运营化
+## v0.7–v0.8 运营化
 
 ### 历史快照与保留（已落地）
 
@@ -175,10 +175,23 @@ type InventoryConnector interface {
 
 ![资源详情的历史快照与证据链](/screenshots/resource-detail.png)
 
+### 任务运行与报表（v0.8 已落地）
+
+容量系统开始有自己的运行面，而不是只靠页面请求触发计算：
+
+- `task_runs` 记录每次快照任务的 `kind / trigger / status / started_at / finished_at / duration_ms / resources / message`。手动运行和定时调度写同一张表，不靠日志猜。
+- `internal/tasks.Runner` 只依赖 `Provider.Refresh` 与任务存储两个窄接口；HTTP 的“立即运行”和调度器复用同一条执行链路。
+- 调度器每分钟检查一次，服务器本地时间到 02:00 后运行；当天已有成功记录则跳过，服务在 02:00 后重启且当天没有成功记录会补跑一次；失败最多重试 3 次，2s/4s 退避，每次失败都留一行。
+- 运行使用 `TryLock`，并发手动/定时触发返回 `409`，不会让两个任务同时重算快照。
+- 周报按当前 ISO 周生成，`GET /api/report.md` 输出适合入库的 Markdown，`GET /api/report.html` 输出内联样式、可打印的独立 HTML；页面只负责触发下载/打开，不复制报告正文。
+
+![任务中心：调度状态、保留策略与运行历史](/screenshots/tasks.png)
+
 ### 下一步
 
-- `tasks`：每日 02:00 聚合前一天数据；失败重试、补采、任务状态。
-- 周报：周一 08:00 生成，输出 Markdown/HTML，推送飞书/Slack。
+- 周报定时生成与推送飞书 / Slack / 邮件；当前只支持按需导出。
+- 任务调度时间做成实例设置字段，页面显示下一次运行时间。
+- 任务历史保留条数与自动清理策略。
 - PostgreSQL store 与 Helm chart，支撑多实例部署。
 
 ### 接入顺序

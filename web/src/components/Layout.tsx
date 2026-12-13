@@ -8,6 +8,7 @@ import {
   FileText,
   GitPullRequest,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
   Moon,
@@ -47,6 +48,7 @@ const navGroups: Array<{ label: string; items: NavItem[] }> = [
     label: "配置",
     items: [
       { to: "/sources", label: "数据源接入", icon: Cable },
+      { to: "/tasks", label: "任务中心", icon: ListChecks },
       { to: "/settings", label: "实例设置", icon: Settings2, permission: "settings:manage" },
     ],
   },
@@ -121,6 +123,7 @@ export function Layout() {
     if (path.startsWith("/reviews/")) return "评审详情";
     if (path === "/reviews") return "容量评审";
     if (path === "/sources") return "数据源接入";
+    if (path === "/tasks") return "任务中心";
     if (path === "/settings") return "实例设置";
     if (path === "/users") return "用户与权限";
     if (path === "/reports") return "容量报告";
@@ -173,7 +176,7 @@ export function Layout() {
           </div>
           <div className="sidebar-meta">
             <span>{managedSources.length} 个数据源</span>
-            <span>v{health?.version ?? "0.7.0"}</span>
+            <span>v{health?.version ?? "0.8.0"}</span>
           </div>
           <div className="sidebar-note">容量评审，不是容量大盘。</div>
         </div>
