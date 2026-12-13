@@ -7,11 +7,13 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"waterline/internal/config"
 	"waterline/internal/model"
 )
 
@@ -19,6 +21,7 @@ import (
 // the same /api/v1/query_range contract, so one adapter covers both.
 type Prometheus struct {
 	id       string
+	kind     string
 	baseURL  string
 	username string
 	password string
@@ -29,6 +32,7 @@ type Prometheus struct {
 // are never written to the repository.
 type PrometheusConfig struct {
 	ID       string
+	Kind     string
 	URL      string
 	Username string
 	Password string
@@ -44,15 +48,19 @@ func NewPrometheus(cfg PrometheusConfig) *Prometheus {
 	if id == "" {
 		id = "prometheus-local"
 	}
+	kind := cfg.Kind
+	if kind == "" {
+		kind = "prometheus"
+	}
 	return &Prometheus{
-		id: id, baseURL: strings.TrimRight(cfg.URL, "/"),
+		id: id, kind: kind, baseURL: strings.TrimRight(cfg.URL, "/"),
 		username: cfg.Username, password: cfg.Password,
 		client: &http.Client{Timeout: timeout},
 	}
 }
 
 func (p *Prometheus) ID() string   { return p.id }
-func (p *Prometheus) Kind() string { return "prometheus" }
+func (p *Prometheus) Kind() string { return p.kind }
 
 func (p *Prometheus) Health(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/api/v1/query?query=1", nil)
@@ -216,4 +224,20 @@ func expectedSamples(start, end, stepSec int64) int {
 		return 0
 	}
 	return int((end-start)/stepSec) + 1
+}
+
+// NewPrometheusFromSource builds a connector from the persisted source shape.
+// Credentials are resolved from environment variables at query time; the
+// database stores only the variable names.
+func NewPrometheusFromSource(src model.SourceConfig) (Connector, error) {
+	timeout, err := config.ParseWindow(src.Timeout)
+	if err != nil {
+		return nil, fmt.Errorf("timeout: %w", err)
+	}
+	username := os.Getenv(src.UsernameEnv)
+	password := os.Getenv(src.PasswordEnv)
+	return NewPrometheus(PrometheusConfig{
+		ID: src.ID, Kind: src.Kind, URL: src.URL,
+		Username: username, Password: password, Timeout: timeout,
+	}), nil
 }

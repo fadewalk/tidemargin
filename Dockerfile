@@ -19,8 +19,17 @@ COPY --from=web /app/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /waterline ./cmd/waterline
 
 # ---- runtime ----
-FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /waterline /waterline
+FROM alpine:3.20
+RUN addgroup -S waterline \
+    && adduser -S -G waterline waterline \
+    && mkdir -p /data \
+    && chown waterline:waterline /data \
+    && apk add --no-cache ca-certificates
+COPY --from=build /waterline /usr/local/bin/waterline
+COPY capacity.example.yaml /app/capacity.example.yaml
+WORKDIR /app
+ENV WATERLINE_DB=/data/waterline.db
 EXPOSE 8787
-USER nonroot:nonroot
-ENTRYPOINT ["/waterline"]
+USER waterline
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/waterline"]

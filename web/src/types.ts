@@ -1,5 +1,9 @@
 export type Level = "low" | "normal" | "high" | "unknown";
-export type Domain = "k8s" | "vm" | "redis" | "mysql" | "ceph";
+// Domains are open-ended: the built-in list covers common infrastructure,
+// but capacity reviews also apply to GPU pools, message queues, object storage,
+// and whatever else owns a quota. Keep the type as string so the catalog can
+// grow without a schema migration.
+export type Domain = string;
 
 export interface Org {
   group: string;
@@ -56,6 +60,15 @@ export interface Resource {
   evidence: Evidence;
 }
 
+export interface ReviewInput {
+  title: string;
+  summary: string;
+  action: Review["action"];
+  dueDate: string;
+  resourceIds: string[];
+  impact: Impact;
+}
+
 export interface Impact {
   costDelta: string;
   riskDelta: string;
@@ -79,6 +92,7 @@ export interface Review {
   reviewer: string;
   createdAt: string;
   dueDate: string;
+  updatedAt?: string;
   summary: string;
   action: "scale_up" | "reclaim" | "migrate" | "observe";
   resourceIds: string[];
@@ -154,4 +168,161 @@ export interface DataSource {
   resources: number;
   lastSync?: string;
   note?: string;
+}
+
+export type SourceStatus = "ok" | "degraded" | "error" | "disabled";
+
+export interface SourceConfig {
+  id: string;
+  name: string;
+  kind: string;
+  url: string;
+  usernameEnv?: string;
+  passwordEnv?: string;
+  timeout: string;
+  options?: Record<string, string>;
+  enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SourceView extends Omit<DataSource, "status"> {
+  status: SourceStatus | string;
+  enabled: boolean;
+  capabilities: string[];
+  config: SourceConfig;
+  managed: boolean;
+}
+
+export type Capability = "metrics" | "inventory" | "ownership";
+
+export interface ConfigOption {
+  value: string;
+  label: string;
+}
+
+export interface ConfigField {
+  key: string;
+  label: string;
+  type: "text" | "password" | "url" | "number" | "select" | "toggle";
+  placeholder?: string;
+  help?: string;
+  required: boolean;
+  secret?: boolean;
+  default?: string;
+  options?: ConfigOption[];
+}
+
+export interface Scope {
+  name: string;
+  label: string;
+  description: string;
+  required: boolean;
+}
+
+export interface ConnectorDescriptor {
+  kind: string;
+  name: string;
+  vendor: string;
+  description: string;
+  status: "stable" | "beta" | "planned" | string;
+  capabilities: Capability[];
+  configFields: ConfigField[];
+  scopes: Scope[];
+  docs?: string;
+}
+
+export interface HealthStep {
+  name: string;
+  status: "ok" | "error" | string;
+  message: string;
+}
+
+export interface HealthReport {
+  ok: boolean;
+  kind: string;
+  message: string;
+  checks: HealthStep[];
+}
+
+export interface ResourceSpec {
+  id: string;
+  name: string;
+  domain: Domain;
+  type: string;
+  org: Org;
+  owner: string;
+  total: number;
+  allocated: number;
+  unit: string;
+  tags: string[];
+  threshold: Threshold;
+  safetyMargin: number;
+  sourceId?: string;
+  query?: string;
+  window: string;
+  step: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Settings {
+  orgName: string;
+  refreshSeconds: number;
+  defaultTheme: "dark" | "light" | string;
+  retentionDays: number;
+  defaultHeadroomDays: number;
+}
+
+export interface BuildInfo {
+  status: "ok" | "degraded" | string;
+  version: string;
+  mode: string;
+  sources: number;
+  storage: "sqlite" | "demo" | string;
+  managed: boolean;
+}
+
+export type Role = "admin" | "editor" | "viewer";
+
+export type Permission =
+  | "view"
+  | "sources:manage"
+  | "resources:manage"
+  | "settings:manage"
+  | "users:manage"
+  | "reviews:write"
+  | "reviews:approve"
+  | "audit:read";
+
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  email?: string;
+  role: Role;
+  source: "local" | "ldap" | string;
+  enabled: boolean;
+  lastLoginAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AuthStatus {
+  setupRequired: boolean;
+  authenticated: boolean;
+  authDisabled?: boolean;
+  ldapEnabled: boolean;
+  user?: User;
+  permissions?: string[];
+}
+
+export interface AuditEvent {
+  id: number;
+  at: string;
+  actorId?: string;
+  actorName?: string;
+  action: string;
+  target?: string;
+  detail?: string;
 }

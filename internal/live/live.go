@@ -26,11 +26,14 @@ const (
 
 // Source is one configured metrics system plus the resources it feeds.
 type Source struct {
-	ID       string
-	Name     string
-	Kind     string
-	Conn     connector.Connector
-	Bindings []Binding
+	ID           string
+	Name         string
+	Kind         string
+	URL          string
+	Capabilities []string
+	Conn         connector.MetricsConnector
+	BuildErr     error
+	Bindings     []Binding
 }
 
 // Provider collects one consistent snapshot and caches it briefly. A page
@@ -42,15 +45,27 @@ type Provider struct {
 	base          []model.Resource
 	reviews       []model.Review
 	demoInventory bool
+	inventoryID   string
+	inventoryName string
+	inventoryNote string
+	loader        func() (SnapshotSpec, error)
 
 	mu       sync.Mutex
 	cached   *model.Dataset
 	cachedAt time.Time
 }
 
+// SnapshotSpec is everything a reload needs to rebuild the provider.
+type SnapshotSpec struct {
+	Base          []model.Resource
+	Reviews       []model.Review
+	Sources       []Source
+	DemoInventory bool
+}
+
 // New preserves the original single-Prometheus entry point. It keeps the demo
 // resources and reviews, so the UI has something to show for unbound resources.
-func New(conn connector.Connector, refresh time.Duration) *Provider {
+func New(conn connector.MetricsConnector, refresh time.Duration) *Provider {
 	bindings := make([]Binding, 0, len(Bindings))
 	for _, b := range Bindings {
 		bindings = append(bindings, Binding{ResourceID: b.ResourceID, Query: b.Query})
@@ -95,7 +110,93 @@ func NewWithSources(base []model.Resource, reviews []model.Review, sources []Sou
 		sources: clean, refresh: refresh,
 		base: cloneResources(base), reviews: append([]model.Review(nil), reviews...),
 		demoInventory: demoInventory,
+		inventoryID:   "config", inventoryName: "资源目录",
+		inventoryNote: "清单与归属来自配置；未绑定指标的资源水位为 unknown。",
 	}
+}
+
+// SetLoader makes the provider reloadable. The loader is called under the
+// provider lock, so it may read the store but must not call Snapshot.
+func (p *Provider) SetLoader(loader func() (SnapshotSpec, error)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loader = loader
+}
+
+// Reload rebuilds the catalog from its loader and invalidates the cache.
+func (p *Provider) Reload() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loader == nil {
+		return nil
+	}
+	spec, err := p.loader()
+	if err != nil {
+		return err
+	}
+	p.applySpec(spec)
+	p.cached = nil
+	p.cachedAt = time.Time{}
+	return nil
+}
+
+// SetRefresh changes the snapshot cache TTL after settings are saved.
+func (p *Provider) SetRefresh(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refresh = d
+	p.cached = nil
+	p.cachedAt = time.Time{}
+}
+
+// SetInventoryDescriptor customizes the synthetic inventory row in the source
+// list. Managed installations use it to say "SQLite" rather than "capacity.yaml".
+func (p *Provider) SetInventoryDescriptor(id, name, note string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if id != "" {
+		p.inventoryID = id
+	}
+	if name != "" {
+		p.inventoryName = name
+	}
+	if note != "" {
+		p.inventoryNote = note
+	}
+}
+
+func (p *Provider) applySpec(spec SnapshotSpec) {
+	clean := make([]Source, 0, len(spec.Sources))
+	for _, s := range spec.Sources {
+		if s.Conn == nil && s.BuildErr == nil {
+			continue
+		}
+		if s.Name == "" {
+			s.Name = s.ID
+		}
+		if s.Kind == "" && s.Conn != nil {
+			s.Kind = s.Conn.Kind()
+		}
+		bindings := make([]Binding, 0, len(s.Bindings))
+		for _, b := range s.Bindings {
+			if b.Window <= 0 {
+				b.Window = defaultWindow
+			}
+			if b.Step <= 0 {
+				b.Step = defaultStep
+			}
+			bindings = append(bindings, b)
+		}
+		s.Bindings = bindings
+		clean = append(clean, s)
+	}
+	p.sources = clean
+	p.base = cloneResources(spec.Base)
+	p.reviews = append([]model.Review(nil), spec.Reviews...)
+	p.demoInventory = spec.DemoInventory
 }
 
 // NewFromConfig turns capacity.yaml into a provider. It creates one read-only
@@ -221,11 +322,24 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 	sources := make([]model.DataSource, 0, len(p.sources)+2)
 	for _, src := range p.sources {
 		ds := model.DataSource{
-			ID: src.ID, Name: src.Name, Kind: src.Kind, Role: "metrics",
+			ID: src.ID, Name: src.Name, Kind: src.Kind, URL: src.URL, Role: "metrics",
 			Status: "ok", Resources: 0, LastSync: now.Format(time.RFC3339),
 		}
 		var okCount, failCount int
 		var firstErr error
+		if src.BuildErr != nil {
+			firstErr = src.BuildErr
+			failCount = len(src.Bindings)
+			for _, b := range src.Bindings {
+				if i, ok := byID[b.ResourceID]; ok && !p.demoInventory {
+					resources[i] = applyError(resources[i], src.ID, src.Kind, b, now)
+				}
+			}
+			ds.Status = "error"
+			ds.Note = "connector unavailable: " + src.BuildErr.Error()
+			sources = append(sources, ds)
+			continue
+		}
 		for _, b := range src.Bindings {
 			i, ok := byID[b.ResourceID]
 			if !ok {
@@ -273,14 +387,14 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 		switch {
 		case okCount == 0 && failCount > 0:
 			ds.Status = "error"
-			ds.Note = "all queries failed: " + firstErr.Error()
+			ds.Note = "全部查询失败：" + firstErr.Error()
 		case failCount > 0:
 			ds.Status = "degraded"
-			ds.Note = fmt.Sprintf("%d/%d queries failed: %v", failCount, okCount+failCount, firstErr)
+			ds.Note = fmt.Sprintf("%d/%d 条查询失败：%v", failCount, okCount+failCount, firstErr)
 		case len(src.Bindings) == 0:
-			ds.Note = "configured but no resources bind to this source"
+			ds.Note = "已配置，但没有资源绑定到此数据源"
 		default:
-			ds.Note = "read-only range queries; daily P95/Max with evidence coverage"
+			ds.Note = "只读范围查询；按天聚合 P95/Max，并记录证据覆盖"
 		}
 		sources = append(sources, ds)
 	}
@@ -293,10 +407,21 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 			Note:     "未绑定指标的资源保留合成值，用于展示跨域模型；页面会标注数据来源。",
 		})
 	} else if n := inventoryCount(resources); n > 0 {
+		id := p.inventoryID
+		if id == "" {
+			id = "config"
+		}
+		name := p.inventoryName
+		if name == "" {
+			name = "资源目录"
+		}
+		note := p.inventoryNote
+		if note == "" {
+			note = "清单与归属来自配置；未绑定指标的资源水位为 unknown。"
+		}
 		sources = append(sources, model.DataSource{
-			ID: "config", Name: "capacity.yaml 资源目录", Kind: "config", Role: "inventory",
-			Status: "ok", Resources: n, LastSync: now.Format(time.RFC3339),
-			Note: "清单与归属来自配置文件；未绑定指标的资源水位为 unknown。",
+			ID: id, Name: name, Kind: "config", Role: "inventory",
+			Status: "ok", Resources: n, LastSync: now.Format(time.RFC3339), Note: note,
 		})
 	}
 
@@ -325,7 +450,7 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 func inventoryCount(resources []model.Resource) int {
 	n := 0
 	for _, r := range resources {
-		if r.SourceKind == "inventory" || r.SourceID == "" || r.SourceID == "config" {
+		if r.SourceKind == "inventory" || r.SourceKind == "disabled" || r.SourceID == "" || r.SourceID == "config" {
 			n++
 		}
 	}
@@ -336,9 +461,9 @@ func cloneResources(in []model.Resource) []model.Resource {
 	out := make([]model.Resource, len(in))
 	copy(out, in)
 	for i := range out {
-		out[i].Tags = append([]string(nil), in[i].Tags...)
-		out[i].Series = append([]model.Point(nil), in[i].Series...)
-		out[i].Forecast = append([]model.Point(nil), in[i].Forecast...)
+		out[i].Tags = append([]string{}, in[i].Tags...)
+		out[i].Series = append([]model.Point{}, in[i].Series...)
+		out[i].Forecast = append([]model.Point{}, in[i].Forecast...)
 	}
 	return out
 }

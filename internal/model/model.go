@@ -115,6 +115,7 @@ type Review struct {
 	Reviewer    string          `json:"reviewer"`
 	CreatedAt   string          `json:"createdAt"`
 	DueDate     string          `json:"dueDate"`
+	UpdatedAt   string          `json:"updatedAt,omitempty"`
 	Summary     string          `json:"summary"`
 	Action      string          `json:"action"` // scale_up | reclaim | migrate | observe
 	ResourceIDs []string        `json:"resourceIds"`

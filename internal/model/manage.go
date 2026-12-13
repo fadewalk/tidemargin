@@ -1,0 +1,51 @@
+package model
+
+// SourceConfig is the editable definition of a data source. Secrets are never
+// stored here: the config keeps only environment-variable names.
+type SourceConfig struct {
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Kind        string            `json:"kind"`
+	URL         string            `json:"url"`
+	UsernameEnv string            `json:"usernameEnv,omitempty"`
+	PasswordEnv string            `json:"passwordEnv,omitempty"`
+	Timeout     string            `json:"timeout"`
+	Options     map[string]string `json:"options,omitempty"`
+	Enabled     bool              `json:"enabled"`
+	CreatedAt   string            `json:"createdAt,omitempty"`
+	UpdatedAt   string            `json:"updatedAt,omitempty"`
+}
+
+// ResourceSpec is the editable inventory entry behind a Resource. It is
+// deliberately separate from the evaluated Resource: a spec is what an
+// operator owns; a Resource is what a query produced.
+type ResourceSpec struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Domain       string    `json:"domain"`
+	Type         string    `json:"type"`
+	Org          Org       `json:"org"`
+	Owner        string    `json:"owner"`
+	Total        float64   `json:"total"`
+	Allocated    float64   `json:"allocated"`
+	Unit         string    `json:"unit"`
+	Tags         []string  `json:"tags"`
+	Threshold    Threshold `json:"threshold"`
+	SafetyMargin float64   `json:"safetyMargin"`
+	SourceID     string    `json:"sourceId,omitempty"`
+	Query        string    `json:"query,omitempty"`
+	Window       string    `json:"window"`
+	Step         string    `json:"step"`
+	CreatedAt    string    `json:"createdAt,omitempty"`
+	UpdatedAt    string    `json:"updatedAt,omitempty"`
+}
+
+// Settings is the small set of instance-level preferences an operator can
+// change without editing a file.
+type Settings struct {
+	OrgName         string `json:"orgName"`
+	RefreshSeconds  int    `json:"refreshSeconds"`
+	DefaultTheme    string `json:"defaultTheme"`
+	RetentionDays   int    `json:"retentionDays"`
+	DefaultHeadroom int    `json:"defaultHeadroomDays"`
+}

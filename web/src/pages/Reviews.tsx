@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { api } from "../api";
-import type { ReviewStatus, Review } from "../types";
+import { useAuth } from "../auth";
+import type { Resource, ReviewStatus, Review } from "../types";
 import { StatusPill } from "../components/StatusPill";
 import { actionLabel, statusLabel } from "../format";
+import { ReviewForm } from "../components/ReviewForm";
 
 type Tab = "all" | ReviewStatus;
 
@@ -17,11 +19,19 @@ const tabs: Array<{ key: Tab; label: string }> = [
 ];
 
 export function Reviews() {
+  const { can } = useAuth();
   const [rows, setRows] = useState<Review[]>([]);
+  const [resources, setResources] = useState<Resource[]>([]);
   const [tab, setTab] = useState<Tab>("all");
+  const [formOpen, setFormOpen] = useState(false);
+
+  const load = () => {
+    api.reviews().then(setRows).catch(() => setRows([]));
+  };
 
   useEffect(() => {
-    api.reviews().then(setRows).catch(() => setRows([]));
+    load();
+    api.resources().then(setResources).catch(() => setResources([]));
   }, []);
 
   const counts = useMemo(() => {
@@ -43,9 +53,13 @@ export function Reviews() {
             每一份评审都可以被追问：为什么现在做、为什么是这个量、做完怎么验证。
           </p>
         </div>
-        <button className="btn" disabled title="当前版本只读">
-          <Plus size={14} /> 新建评审
-        </button>
+        {can("reviews:write") ? (
+          <button className="btn btn-primary" onClick={() => setFormOpen(true)}>
+            <Plus size={14} /> 新建评审
+          </button>
+        ) : (
+          <span className="readonly-chip">只读视图</span>
+        )}
       </div>
 
       <div className="chip-row" style={{ marginBottom: 14 }}>
@@ -101,8 +115,16 @@ export function Reviews() {
       </section>
 
       <div className="small muted-2 section-gap">
-        评审状态：草稿 → 待审批 → 已批准 / 已拒绝 → 已执行。当前版本审批动作只读。
+        评审状态：草稿 → 待审批 → 已批准 / 已拒绝 → 已执行。管理员负责审批，编辑者负责发起和执行。
       </div>
+
+      <ReviewForm
+        open={formOpen}
+        review={null}
+        resources={resources}
+        onClose={() => setFormOpen(false)}
+        onSaved={load}
+      />
     </>
   );
 }

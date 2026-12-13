@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, FileText, Recycle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Cable, FileText, Recycle } from "lucide-react";
 import { api } from "../api";
+import { useInstance } from "../instance";
+import { EmptyState } from "../components/ui";
 import type { Overview as OverviewData } from "../types";
 import { KpiCard } from "../components/KpiCard";
 import { Heatmap } from "../components/Heatmap";
@@ -30,6 +32,7 @@ function Meter({ label, used, total, unit }: { label: string; used: number; tota
 }
 
 export function Overview() {
+  const { health } = useInstance();
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,8 +62,35 @@ export function Overview() {
         </Link>
       </div>
 
+      {health?.status === "degraded" && (
+        <div className="notice">
+          <AlertTriangle size={15} />
+          <div>
+            <b>有数据源处于降级状态</b>
+            <span>水位只使用成功返回的样本；失败资源保持 unknown，不会用 0 填充。</span>
+          </div>
+          <Link className="card-link" to="/sources">查看连接 <ArrowRight size={12} /></Link>
+        </div>
+      )}
+
+      {k.resources === 0 ? (
+        <section className="card">
+          <EmptyState
+            icon={<Cable size={28} />}
+            title="容量目录还没有数据"
+            description="先接入一个 Prometheus / VictoriaMetrics 数据源，或直接创建资源记录。"
+            action={
+              <div className="row" style={{ justifyContent: "center" }}>
+                <Link className="btn btn-primary" to="/sources">接入数据源</Link>
+                <Link className="btn btn-ghost" to="/resources">新增资源</Link>
+              </div>
+            }
+          />
+        </section>
+      ) : (
+      <>
       <div className="grid grid-6">
-        <KpiCard label="资源总数" value={String(k.resources)} sub={`${k.domains} 个域 · 14 个对象`} />
+        <KpiCard label="资源总数" value={String(k.resources)} sub={`${k.domains} 个域 · 统一水位模型`} />
         <KpiCard
           label="高水位"
           value={String(k.atRisk)}
@@ -162,7 +192,7 @@ export function Overview() {
                       <Link to={`/resources/${r.id}`}>
                         <div className="cell-main">{r.name}</div>
                         <div className="cell-sub">
-                          {domainShort[r.domain]} · {r.org.module}
+                          {domainShort(r.domain)} · {r.org.module}
                         </div>
                       </Link>
                     </td>
@@ -265,6 +295,8 @@ export function Overview() {
         最近一次计算：{data.topRisks[0] ? new Date(data.topRisks[0].updatedAt).toLocaleString("zh-CN") : "—"} ·
         阈值策略 40 / 80 · 安全余量 10%
       </div>
+      </>
+      )}
     </>
   );
 }

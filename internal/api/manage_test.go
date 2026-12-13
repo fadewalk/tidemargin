@@ -1,0 +1,180 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"waterline/internal/api"
+	"waterline/internal/config"
+	"waterline/internal/connector"
+	"waterline/internal/live"
+	"waterline/internal/model"
+	"waterline/internal/store"
+)
+
+func TestManagedAPI(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/query_range" {
+			start := r.URL.Query().Get("start")
+			step := r.URL.Query().Get("step")
+			_ = start
+			_ = step
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"values":[[1700000000,"60"],[1700003600,"62"],[1700007200,"64"]]}]}}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/v1/query") {
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "waterline.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	cfg := &config.Config{
+		Version: 1,
+		Sources: []config.Source{{ID: "prom", Name: "Prometheus", Kind: "prometheus", URL: upstream.URL, Timeout: "2s"}},
+		Resources: []config.Resource{
+			{
+				ID: "api", Name: "api", Domain: "k8s", Type: "namespace",
+				Org:   config.Org{Group: "示例集团", Project: "交易", Env: "prod", Module: "api"},
+				Owner: "平台组", Total: 100, Allocated: 60, Unit: "vCPU",
+				Threshold: config.Threshold{Low: 40, High: 80, TargetHeadroomDays: 30},
+				Source:    "prom", Query: "up", Window: "30d", Step: "1h",
+			},
+			{
+				ID: "legacy", Name: "legacy", Domain: "vm", Type: "virtual-machine",
+				Org:   config.Org{Group: "示例集团", Project: "历史系统", Env: "prod", Module: "legacy"},
+				Owner: "平台组", Total: 32, Allocated: 24, Unit: "vCPU",
+				Threshold: config.Threshold{Low: 40, High: 80, TargetHeadroomDays: 30},
+			},
+		},
+	}
+	if err := st.SeedFromConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	registry := connector.DefaultRegistry()
+	provider, err := live.NewFromStore(st, registry, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	api.NewManaged(provider, st, registry).Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var health struct {
+		Status  string `json:"status"`
+		Storage string `json:"storage"`
+		Managed bool   `json:"managed"`
+		Version string `json:"version"`
+	}
+	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.5.0" {
+		t.Fatalf("health = %+v", health)
+	}
+
+	var connectors []connector.Descriptor
+	doJSON(t, srv.URL+"/api/connectors", http.MethodGet, nil, http.StatusOK, &connectors)
+	if len(connectors) < 5 || connectors[0].Kind != "prometheus" {
+		t.Fatalf("connectors = %+v", connectors)
+	}
+
+	var connections []map[string]any
+	doJSON(t, srv.URL+"/api/connections", http.MethodGet, nil, http.StatusOK, &connections)
+	if len(connections) != 2 {
+		t.Fatalf("connections = %+v", connections)
+	}
+	if connections[1]["managed"] != false {
+		t.Fatalf("inventory source should be unmanaged: %+v", connections[1])
+	}
+
+	var settings model.Settings
+	doJSON(t, srv.URL+"/api/settings", http.MethodGet, nil, http.StatusOK, &settings)
+	settings.OrgName = "新组织"
+	settings.RefreshSeconds = 45
+	doJSON(t, srv.URL+"/api/settings", http.MethodPut, settings, http.StatusOK, &settings)
+	if settings.OrgName != "新组织" || settings.RefreshSeconds != 45 {
+		t.Fatalf("saved settings = %+v", settings)
+	}
+
+	// A new source is validated, persisted and immediately visible.
+	created := model.SourceConfig{Name: "VM test", Kind: "victoriametrics", URL: upstream.URL, Timeout: "2s", Enabled: true}
+	var source map[string]any
+	doJSON(t, srv.URL+"/api/connections", http.MethodPost, created, http.StatusCreated, &source)
+	if source["id"] != "vm-test" || source["status"] != "ok" {
+		t.Fatalf("created source = %+v", source)
+	}
+	doJSON(t, srv.URL+"/api/connections/vm-test/test", http.MethodPost, nil, http.StatusOK, &map[string]any{})
+	doJSON(t, srv.URL+"/api/connections/vm-test", http.MethodDelete, nil, http.StatusNoContent, nil)
+
+	var spec model.ResourceSpec
+	doJSON(t, srv.URL+"/api/resource-specs", http.MethodPost, model.ResourceSpec{
+		Name: "cache", Domain: "redis", Type: "instance", Total: 64, Allocated: 16, Unit: "GB",
+		Tags: []string{"cache"}, Threshold: model.Threshold{Low: 40, High: 80, TargetHeadroomDays: 30},
+	}, http.StatusCreated, &spec)
+	if spec.ID == "" || spec.SourceID != "" {
+		t.Fatalf("created spec = %+v", spec)
+	}
+	spec.Allocated = 20
+	doJSON(t, srv.URL+"/api/resource-specs/"+spec.ID, http.MethodPut, spec, http.StatusOK, &spec)
+	if spec.Allocated != 20 {
+		t.Fatalf("updated spec = %+v", spec)
+	}
+	doJSON(t, srv.URL+"/api/resource-specs/"+spec.ID, http.MethodDelete, nil, http.StatusNoContent, nil)
+
+	// Validation failures should be actionable 4xx, not 500s.
+	var apiErr map[string]string
+	doJSON(t, srv.URL+"/api/connections", http.MethodPost, model.SourceConfig{Name: "bad", Kind: "prometheus", URL: "not-a-url"}, http.StatusBadRequest, &apiErr)
+	if !strings.Contains(apiErr["error"], "http") {
+		t.Fatalf("validation error = %+v", apiErr)
+	}
+	doJSON(t, srv.URL+"/api/admin/reload", http.MethodPost, nil, http.StatusOK, &map[string]any{})
+}
+
+func doJSON(t *testing.T, url, method string, body any, wantStatus int, out any) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, url, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("%s %s: status %d, want %d: %s", method, url, resp.StatusCode, wantStatus, data)
+	}
+	if out != nil && len(data) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			t.Fatalf("%s %s: decode %s: %v", method, url, data, err)
+		}
+	}
+}

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Beaker, ClipboardCopy, GitPullRequest } from "lucide-react";
+import { ArrowLeft, Beaker, ClipboardCopy, GitPullRequest, Pencil } from "lucide-react";
 import { api } from "../api";
-import type { Resource, Review, WhatIfResponse } from "../types";
+import { useAuth } from "../auth";
+import { useInstance } from "../instance";
+import type { Resource, ResourceSpec, Review, WhatIfResponse } from "../types";
 import { Waterline } from "../components/Waterline";
 import { LevelPill, QualityText, StatusPill } from "../components/StatusPill";
 import { TrendChart } from "../components/TrendChart";
+import { ResourceForm } from "../components/ResourceForm";
 import {
   actionLabel,
   domainLabel,
@@ -17,7 +20,12 @@ import {
 
 export function ResourceDetail() {
   const { id = "" } = useParams();
+  const { can } = useAuth();
+  const canManage = can("resources:manage");
+  const { connections } = useInstance();
   const [resource, setResource] = useState<Resource | null>(null);
+  const [spec, setSpec] = useState<ResourceSpec | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [addCapacity, setAddCapacity] = useState(0);
   const [loadGrowth, setLoadGrowth] = useState(0);
@@ -30,6 +38,7 @@ export function ResourceDetail() {
     setAddCapacity(0);
     setLoadGrowth(0);
     api.resource(id).then(setResource).catch(() => setResource(null));
+    api.resourceSpec(id).then(setSpec).catch(() => setSpec(null));
     api.reviews().then(setReviews).catch(() => setReviews([]));
   }, [id]);
 
@@ -62,7 +71,7 @@ export function ResourceDetail() {
           <div className="detail-title">
             <h1>{r.name}</h1>
             <LevelPill level={r.level} />
-            <span className="tag">{domainLabel[r.domain]}</span>
+            <span className="tag">{domainLabel(r.domain)}</span>
             {r.tags.map((t) => (
               <span className="tag" key={t}>
                 {t}
@@ -84,10 +93,17 @@ export function ResourceDetail() {
             </span>
           </div>
         </div>
-        <Link className="btn" to="/reviews">
-          <GitPullRequest size={14} />
-          发起评审
-        </Link>
+        <div className="page-actions">
+          {spec && canManage && (
+            <button className="btn btn-ghost" onClick={() => setFormOpen(true)}>
+              <Pencil size={14} /> 编辑资源
+            </button>
+          )}
+          <Link className="btn" to="/reviews">
+            <GitPullRequest size={14} />
+            发起评审
+          </Link>
+        </div>
       </div>
 
       <div className="stat-strip">
@@ -148,8 +164,8 @@ export function ResourceDetail() {
             </div>
           </div>
           <div className="card-body">
-            {r.series.length > 0 ? (
-              <TrendChart series={r.series} forecast={r.forecast} threshold={r.threshold} />
+            {r.series && r.series.length > 0 ? (
+              <TrendChart series={r.series} forecast={r.forecast ?? []} threshold={r.threshold} />
             ) : (
               <div className="empty">
                 <div className="empty-title">没有有效样本</div>
@@ -294,6 +310,21 @@ export function ResourceDetail() {
         余量按 90% 可用上限计算；低于 7 天会在列表中标红。最后更新：
         {new Date(r.updatedAt).toLocaleString("zh-CN")}。
       </div>
+
+      <ResourceForm
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        spec={spec}
+        sources={connections}
+        onSaved={async () => {
+          const [nextResource, nextSpec] = await Promise.all([
+            api.resource(id).catch(() => null),
+            api.resourceSpec(id).catch(() => null),
+          ]);
+          if (nextResource) setResource(nextResource);
+          if (nextSpec) setSpec(nextSpec);
+        }}
+      />
     </>
   );
 }

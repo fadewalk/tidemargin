@@ -16,15 +16,15 @@
 |---|---|
 | `id` | 稳定标识，建议 `<domain>:<cluster>:<namespace>` |
 | `name` | 展示名 |
-| `domain` | `k8s` / `vm` / `redis` / `mysql` / `ceph` |
+| `domain` | 开放字符串；内置 `k8s` / `vm` / `redis` / `mysql` / `ceph` / `gpu` / `mq` / `object`，也可自定义 |
 | `type` | `cluster` / `namespace` / `vm` / `instance` / `pool` |
 | `org` | group / project / env / module |
 | `owner` | 负责人，来自 CMDB 或标签 |
 | `total` | 名义容量（nameplate） |
 | `allocated` | 已分配（requests / quota / 预留） |
-| `used` | P95 使用量 |
+| `used` | 由 `total × waterLevel / 100` 换算出的使用量 |
 | `unit` | vCPU / GB / TB / IOPS / connections |
-| `waterLevel` | `used / total * 100` |
+| `waterLevel` | 指标查询返回的 P95 使用率（百分比，0–100） |
 | `level` | low / normal / high / unknown |
 | `headroomDays` | 按当前增速距离可用上限的天数 |
 | `growthPerDay` | 日增速（与 unit 一致） |
@@ -41,13 +41,66 @@
 
 | 字段 | 说明 |
 |---|---|
-| `id` | `R-xxxx` |
+| `id` | `CR-YYYYMMDD-HHMMSS-XXXX` |
 | `status` | draft / pending / approved / rejected / executed |
+| `owner` / `reviewer` | 发起人 / 审批人 |
+| `createdAt` / `dueDate` / `updatedAt` | 创建、截止、更新时间 |
 | `action` | scale_up / reclaim / migrate / observe |
-| `resourceIds` | 影响的资源 |
+| `resourceIds` | 影响的资源，最多 50 个 |
 | `impact` | costDelta / riskDelta / leadTime / confidence |
-| `evidence` | 一份或多份 Evidence |
-| `timeline` | 创建、校验、审批、执行的事件流 |
+| `evidence` | 从关联资源去重后生成的 Evidence 快照 |
+| `timeline` | 创建、更新、提交、批准、拒绝、执行的事件流 |
+
+评审状态机：
+
+```text
+draft ──submit──> pending ──approve──> approved ──execute──> executed
+  ▲                  │  │
+  │                  │  └──reject──> rejected ──reopen──> draft
+  └──────withdraw────┘
+```
+
+- 只有 `draft` 可编辑、删除；`pending` 之后必须保留审批记录。
+- `approved` / `rejected` 需要 `reviews:approve`（默认仅 admin）。
+- 批准/拒绝会写 reviewer、时间线与 `audit_events`，但不直接调用任何扩容 API。
+
+### User
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 本地用户 ID |
+| `username` | 登录名，大小写不敏感唯一 |
+| `displayName` / `email` | 展示名 / 邮箱 |
+| `passwordHash` | bcrypt hash；JSON 永不返回 |
+| `role` | `admin` / `editor` / `viewer` |
+| `source` | `local` / `ldap` |
+| `enabled` | 停用后不能登录，且删除全部会话 |
+| `lastLoginAt` | 最近成功登录时间 |
+
+最后一个启用的 admin 不能被降级、停用或删除；本地账号不会回退到 LDAP 认证。
+
+### Session
+
+| 字段 | 说明 |
+|---|---|
+| `token_hash` | 会话 token 的 SHA-256；明文只在 Cookie 中 |
+| `user_id` | 所属用户，删除用户级联删除会话 |
+| `created_at` / `expires_at` / `last_seen_at` | 创建、过期、最近活动 |
+| `user_agent` / `ip` | 登录端信息，用于审计排查 |
+
+默认 12 小时；登录时勾选“记住 7 天”延长到 7 天。HttpOnly、SameSite=Lax，HTTPS 下自动 `Secure`。
+
+### AuditEvent
+
+| 字段 | 说明 |
+|---|---|
+| `at` | 发生时间 |
+| `actor_id` / `actor_name` | 操作者 |
+| `action` | `auth.login` / `user.create` / `review.approved` 等 |
+| `target` | 被操作对象 ID |
+| `detail` | 可读说明 |
+
+审计是 append-only；当前不提供删除接口。
 
 ### Evidence
 
@@ -69,10 +122,24 @@
 | `kind` | `prometheus` / `victoriametrics` / `synthetic` / `config` / `k8s` / `cmdb` |
 | `role` | `metrics` / `inventory` / `ownership` |
 | `url` | 只读地址（凭据不落库、不落仓库） |
-| `status` | `ok` / `degraded` / `error` |
+| `status` | `ok` / `degraded` / `error` / `disabled` |
 | `resources` | 覆盖的资源数 |
 | `lastSync` | 最近一次成功查询时间 |
 | `note` | 口径说明或降级原因 |
+
+### SourceConfig / ResourceSpec / Settings
+
+管理台的写入模型与只读领域模型分开：
+
+| 类型 | 用途 | 关键字段 |
+|---|---|---|
+| `SourceConfig` | 一个可编辑的数据源 | id / name / kind / url / usernameEnv / passwordEnv / timeout / options / enabled |
+| `ResourceSpec` | 一个可编辑的资源目录项 | id / name / domain / type / org / owner / total / allocated / unit / tags / threshold / safetyMargin / sourceId / query / window / step |
+| `Settings` | 实例级偏好 | orgName / refreshSeconds / defaultTheme / retentionDays / defaultHeadroomDays |
+
+`SourceConfig.options` 保存连接器专属字段（如 cluster、region、tokenEnv），稳定字段仍保留独立列，便于列表和健康检查。密钥只保存环境变量名，不保存明文。
+
+`ResourceSpec` 是“运营者拥有的定义”，`Resource` 是“一次查询产生的结果”。两者分离，查询失败只影响 Resource 的 `level/dataQuality`，不会破坏资源目录。
 
 ### Dataset
 
@@ -90,10 +157,10 @@
 
 ## 多源合并规则
 
-1. **资源目录是主键**：resource id 由 `capacity.yaml`（或 demo 目录）决定，指标源不能凭空创建资源。
+1. **资源目录是主键**：resource id 由 SQLite 资源目录（或一次性导入的 YAML）决定，指标源不能凭空创建资源。
 2. **一个资源一个 metrics binding**：binding 命中且样本足够时，用真实 P95/Max 计算水位。
-3. **配置模式不静默填充**：查询失败或样本不足时，资源变为 `unknown`，`sourceId` 仍是目标数据源；绝不把失败写成 0 或沿用示例值。
-4. **demo 模式保留展示数据**：只有 `-prometheus` 的演示模式会在查询失败时保留合成值，并标注 `sourceId=demo` 与降级原因。
+3. **管理/配置模式不静默填充**：查询失败或样本不足时，资源变为 `unknown`，`sourceId` 仍是目标数据源；绝不把失败写成 0 或沿用示例值。
+4. **demo 模式保留展示数据**：只有合成数据 Provider 会在查询失败时保留示例值，并标注 `sourceId=demo` 与降级原因；正式管理台不启用。
 5. **一个 binding 一条序列**：多序列必须先在 PromQL 聚合，连接器不做隐式求和。
 6. **证据跟随覆盖**：`evidence.query/window/step/samples/expected` 必须来自实际 binding，不能沿用其他资源的查询。
 
@@ -104,7 +171,6 @@
 对每个资源、每个指标，按天取：
 
 - `p95`：用于趋势判断，去掉 5% 尖刺。
-- `p99`：用于识别长尾。
 - `max`：用于识别突发；报告里保留，不参与趋势。
 
 > 为什么不用均值：均值会把夜间低峰和白天高峰抹平，容量评审会系统性低估风险。
@@ -113,9 +179,14 @@
 
 ### 2. 水位
 
+连接器查询返回的是**使用率百分比**（例如 CPU ratio × 100），不是原始用量：
+
 ```text
-waterLevel = used / total * 100
+waterLevel = last.p95
+used       = total * waterLevel / 100
 ```
+
+因此资源表单里的 PromQL 必须把结果归一化成 0–100 的百分比，并在查询末尾 `* 100`。原始用量（核、GB、TB）由 `total` 和百分比换算，避免每个连接器各自定义“总量”口径。
 
 分级：
 
@@ -134,12 +205,12 @@ headroom    = (usable - used) / growthPerDay
 headroom    = clamp(headroom, 0, 365)
 ```
 
-- `growthPerDay` 来自最近 14/30 天 P95 的线性回归斜率。
+- `growthPerDay` 来自最近 7 天 P95 的线性回归斜率，并按 `total` 换算成与 `unit` 一致的单位。
 - `growthPerDay <= 0.01` 视为平坦，余量记为 365（“> 365 天”）。
 - `used >= usable` 记为 0。
 - 365 不是“无限”，是“一年内不需要动作”。
 
-> 安全余量是策略，不是物理常数。金融核心系统可能保留 30%，互联网业务可能只保留 5%。v0.3 已支持按 resource 的 `safetyMargin` 覆盖，缺省 0.9。
+> 安全余量是策略，不是物理常数。核心系统可能保留 30%，互联网业务可能只保留 5%。v0.5 支持按 resource 的 `safetyMargin` 覆盖，缺省 0.9，并可在实例设置里改默认目标余量。
 
 ### 4. 数据质量
 
@@ -174,10 +245,10 @@ draft ──提交──> pending ──批准──> approved ──执行─�
 
 约束：
 
-- `pending` 必须有至少一份 Evidence。
-- `approved` 必须有 reviewer 和 dueDate。
-- `executed` 必须有执行结果和复核数据。
-- 所有状态变更写入 timeline，不可篡改（SQLite store 落地后用 append-only 表）。
+- `pending` 允许“资源目录-only”的资源没有指标证据，但 UI 会显式标注无数据，不能把缺失当 0。
+- `approved` 必须有 reviewer 和 dueDate；批准/拒绝人写入 reviewer。
+- `executed` 表示运维已在变更系统确认执行；当前 Waterline 不保存执行结果字段，也不调用扩容 API。
+- 状态变更通过 API 状态机追加 timeline；审计表 `audit_events` 是 append-only，当前没有删除接口。
 
 ## 为什么 Review 是核心
 

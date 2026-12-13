@@ -1,20 +1,23 @@
 import type { Domain, Level, ReviewStatus } from "./types";
 
-export const domainLabel: Record<Domain, string> = {
-  k8s: "Kubernetes",
-  vm: "虚拟机",
-  redis: "Redis",
-  mysql: "MySQL",
-  ceph: "Ceph",
+const knownDomains: Record<string, { label: string; short: string }> = {
+  k8s: { label: "Kubernetes", short: "K8s" },
+  vm: { label: "虚拟机", short: "VM" },
+  redis: { label: "Redis", short: "Redis" },
+  mysql: { label: "MySQL", short: "MySQL" },
+  ceph: { label: "Ceph", short: "Ceph" },
+  gpu: { label: "GPU", short: "GPU" },
+  mq: { label: "消息队列", short: "MQ" },
+  object: { label: "对象存储", short: "对象存储" },
 };
 
-export const domainShort: Record<Domain, string> = {
-  k8s: "K8s",
-  vm: "VM",
-  redis: "Redis",
-  mysql: "MySQL",
-  ceph: "Ceph",
-};
+export function domainLabel(domain: Domain): string {
+  return knownDomains[domain]?.label ?? domain;
+}
+
+export function domainShort(domain: Domain): string {
+  return knownDomains[domain]?.short ?? domain;
+}
 
 export const levelLabel: Record<Level, string> = {
   low: "低水位",
@@ -83,4 +86,16 @@ export function timeAgo(iso: string): string {
   if (hours < 1) return "刚刚";
   if (hours < 24) return `${hours} 小时前`;
   return `${Math.round(hours / 24)} 天前`;
+}
+
+export function formatDateTime(iso: string): string {
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return iso || "—";
+  return value.toLocaleString("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

@@ -9,6 +9,8 @@ capacity.yaml
 # local data
 *.db
 *.db-journal
+*.db-shm
+*.db-wal
 *.log
 
 # editor / os

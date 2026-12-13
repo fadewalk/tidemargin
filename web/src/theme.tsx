@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { api } from "./api";
 
 export type Theme = "dark" | "light";
 
@@ -19,6 +20,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem("waterline.theme");
     return saved === "light" ? "light" : "dark";
   });
+
+  useEffect(() => {
+    const fromURL = new URLSearchParams(window.location.search).get("theme");
+    if (fromURL === "light" || fromURL === "dark") return;
+    if (localStorage.getItem("waterline.theme")) return;
+    let cancelled = false;
+    api
+      .settings()
+      .then((settings) => {
+        if (!cancelled && (settings.defaultTheme === "light" || settings.defaultTheme === "dark")) {
+          setTheme(settings.defaultTheme);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

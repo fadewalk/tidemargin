@@ -1,0 +1,719 @@
+// Package store persists the editable Waterline configuration. It is the
+// source of truth for data sources, resource specs and instance settings; the
+// live provider reads it and the HTTP layer writes it.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"waterline/internal/config"
+	"waterline/internal/model"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	ErrNotEmpty = errors.New("store already has data")
+	ErrConflict = errors.New("conflict")
+)
+
+// Store is a small SQLite-backed repository. One connection is intentional:
+// it keeps SQLite writes serialized and makes in-memory tests deterministic.
+type Store struct {
+	db   *sql.DB
+	path string
+}
+
+// Open creates the database file and applies the schema.
+func Open(path string) (*Store, error) {
+	if path == "" {
+		path = "waterline.db"
+	}
+	if path != ":memory:" {
+		if dir := filepath.Dir(path); dir != "." && dir != "" {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return nil, fmt.Errorf("create database directory: %w", err)
+			}
+		}
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	st := &Store{db: db, path: path}
+	if err := st.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Path() string { return s.path }
+
+func (s *Store) migrate() error {
+	stmts := []string{
+		`PRAGMA journal_mode = WAL`,
+		`PRAGMA busy_timeout = 5000`,
+		`PRAGMA foreign_keys = ON`,
+		`CREATE TABLE IF NOT EXISTS sources (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			url TEXT NOT NULL DEFAULT '',
+			username_env TEXT NOT NULL DEFAULT '',
+			password_env TEXT NOT NULL DEFAULT '',
+			timeout TEXT NOT NULL DEFAULT '12s',
+			options TEXT NOT NULL DEFAULT '{}',
+			enabled INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS resources (
+			id TEXT PRIMARY KEY,
+			name TEXT NOT NULL,
+			domain TEXT NOT NULL,
+			type TEXT NOT NULL,
+			org_group TEXT NOT NULL DEFAULT '',
+			org_project TEXT NOT NULL DEFAULT '',
+			org_env TEXT NOT NULL DEFAULT '',
+			org_module TEXT NOT NULL DEFAULT '',
+			owner TEXT NOT NULL DEFAULT '',
+			total REAL NOT NULL DEFAULT 0,
+			allocated REAL NOT NULL DEFAULT 0,
+			unit TEXT NOT NULL DEFAULT '',
+			tags TEXT NOT NULL DEFAULT '[]',
+			threshold_low REAL NOT NULL DEFAULT 40,
+			threshold_high REAL NOT NULL DEFAULT 80,
+			target_headroom_days INTEGER NOT NULL DEFAULT 30,
+			safety_margin REAL NOT NULL DEFAULT 0.9,
+			source_id TEXT NOT NULL DEFAULT '',
+			query TEXT NOT NULL DEFAULT '',
+			window TEXT NOT NULL DEFAULT '30d',
+			step TEXT NOT NULL DEFAULT '1h',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_resources_source_id ON resources(source_id)`,
+		`CREATE TABLE IF NOT EXISTS settings (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS users (
+			id TEXT PRIMARY KEY,
+			username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			display_name TEXT NOT NULL DEFAULT '',
+			email TEXT NOT NULL DEFAULT '',
+			password_hash TEXT NOT NULL DEFAULT '',
+			role TEXT NOT NULL DEFAULT 'viewer',
+			source TEXT NOT NULL DEFAULT 'local',
+			enabled INTEGER NOT NULL DEFAULT 1,
+			last_login_at TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			token_hash TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			created_at TEXT NOT NULL,
+			expires_at TEXT NOT NULL,
+			last_seen_at TEXT NOT NULL DEFAULT '',
+			user_agent TEXT NOT NULL DEFAULT '',
+			ip TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)`,
+		`CREATE TABLE IF NOT EXISTS audit_events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			at TEXT NOT NULL,
+			actor_id TEXT NOT NULL DEFAULT '',
+			actor_name TEXT NOT NULL DEFAULT '',
+			action TEXT NOT NULL,
+			target TEXT NOT NULL DEFAULT '',
+			detail TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_audit_events_at ON audit_events(at)`,
+		`CREATE TABLE IF NOT EXISTS reviews (
+			id TEXT PRIMARY KEY,
+			title TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'draft',
+			owner TEXT NOT NULL DEFAULT '',
+			reviewer TEXT NOT NULL DEFAULT '',
+			created_at TEXT NOT NULL,
+			due_date TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			action TEXT NOT NULL DEFAULT 'observe',
+			resource_ids TEXT NOT NULL DEFAULT '[]',
+			impact TEXT NOT NULL DEFAULT '{}',
+			evidence TEXT NOT NULL DEFAULT '[]',
+			timeline TEXT NOT NULL DEFAULT '[]',
+			updated_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := s.db.Exec(stmt); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	// v0.4.1 keeps connector-specific fields in a JSON map. Existing v0.4
+	// databases get the column without losing their configured URL or secrets.
+	var hasOptions int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('sources') WHERE name = 'options'`).Scan(&hasOptions); err != nil {
+		return fmt.Errorf("inspect sources schema: %w", err)
+	}
+	if hasOptions == 0 {
+		if _, err := s.db.Exec(`ALTER TABLE sources ADD COLUMN options TEXT NOT NULL DEFAULT '{}'`); err != nil {
+			return fmt.Errorf("add sources.options: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) Empty(ctx context.Context) (bool, error) {
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sources) + (SELECT COUNT(*) FROM resources)`).Scan(&n); err != nil {
+		return false, err
+	}
+	return n == 0, nil
+}
+
+func (s *Store) ListSources(ctx context.Context) ([]model.SourceConfig, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, url, username_env, password_env, timeout, options, enabled, created_at, updated_at
+		FROM sources ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.SourceConfig, 0)
+	for rows.Next() {
+		var src model.SourceConfig
+		var enabled int
+		var options string
+		if err := rows.Scan(&src.ID, &src.Name, &src.Kind, &src.URL, &src.UsernameEnv, &src.PasswordEnv, &src.Timeout, &options, &enabled, &src.CreatedAt, &src.UpdatedAt); err != nil {
+			return nil, err
+		}
+		src.Options = decodeOptions(options)
+		src.Enabled = enabled != 0
+		out = append(out, src)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetSource(ctx context.Context, id string) (model.SourceConfig, error) {
+	var src model.SourceConfig
+	var enabled int
+	var options string
+	err := s.db.QueryRowContext(ctx, `SELECT id, name, kind, url, username_env, password_env, timeout, options, enabled, created_at, updated_at
+		FROM sources WHERE id = ?`, id).
+		Scan(&src.ID, &src.Name, &src.Kind, &src.URL, &src.UsernameEnv, &src.PasswordEnv, &src.Timeout, &options, &enabled, &src.CreatedAt, &src.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.SourceConfig{}, ErrNotFound
+	}
+	if err != nil {
+		return model.SourceConfig{}, err
+	}
+	src.Options = decodeOptions(options)
+	src.Enabled = enabled != 0
+	return src, nil
+}
+
+// UpsertSource creates or replaces a source definition. CreatedAt is kept for
+// existing rows; UpdatedAt is always refreshed.
+func (s *Store) UpsertSource(ctx context.Context, src model.SourceConfig) (model.SourceConfig, error) {
+	src = normalizeSource(src)
+	if err := ValidateSource(src); err != nil {
+		return model.SourceConfig{}, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if src.CreatedAt == "" {
+		src.CreatedAt = now
+	}
+	src.UpdatedAt = now
+	enabled := 0
+	if src.Enabled {
+		enabled = 1
+	}
+	options, _ := json.Marshal(src.Options)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO sources
+		(id, name, kind, url, username_env, password_env, timeout, options, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, kind = excluded.kind, url = excluded.url,
+			username_env = excluded.username_env, password_env = excluded.password_env,
+			timeout = excluded.timeout, options = excluded.options, enabled = excluded.enabled, updated_at = excluded.updated_at`,
+		src.ID, src.Name, src.Kind, src.URL, src.UsernameEnv, src.PasswordEnv, src.Timeout, string(options), enabled, src.CreatedAt, src.UpdatedAt)
+	if err != nil {
+		return model.SourceConfig{}, err
+	}
+	// Read back so callers get the persisted createdAt for an upsert.
+	return s.GetSource(ctx, src.ID)
+}
+
+func (s *Store) DeleteSource(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `DELETE FROM sources WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	// Keep resource inventory useful: deleting a source detaches its bindings
+	// instead of deleting the resources that pointed at it.
+	if _, err := tx.ExecContext(ctx, `UPDATE resources SET source_id = '', query = '', updated_at = ? WHERE source_id = ?`, time.Now().UTC().Format(time.RFC3339), id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) ListResourceSpecs(ctx context.Context) ([]model.ResourceSpec, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, domain, type, org_group, org_project, org_env, org_module,
+		owner, total, allocated, unit, tags, threshold_low, threshold_high, target_headroom_days,
+		safety_margin, source_id, query, window, step, created_at, updated_at
+		FROM resources ORDER BY org_group, org_project, org_module, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.ResourceSpec, 0)
+	for rows.Next() {
+		spec, err := scanResource(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, spec)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetResourceSpec(ctx context.Context, id string) (model.ResourceSpec, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT id, name, domain, type, org_group, org_project, org_env, org_module,
+		owner, total, allocated, unit, tags, threshold_low, threshold_high, target_headroom_days,
+		safety_margin, source_id, query, window, step, created_at, updated_at
+		FROM resources WHERE id = ?`, id)
+	spec, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ResourceSpec{}, ErrNotFound
+	}
+	return spec, err
+}
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanResource(row scanner) (model.ResourceSpec, error) {
+	var spec model.ResourceSpec
+	var tags string
+	var targetHeadroom int
+	if err := row.Scan(&spec.ID, &spec.Name, &spec.Domain, &spec.Type, &spec.Org.Group, &spec.Org.Project,
+		&spec.Org.Env, &spec.Org.Module, &spec.Owner, &spec.Total, &spec.Allocated, &spec.Unit, &tags,
+		&spec.Threshold.Low, &spec.Threshold.High, &targetHeadroom, &spec.SafetyMargin, &spec.SourceID,
+		&spec.Query, &spec.Window, &spec.Step, &spec.CreatedAt, &spec.UpdatedAt); err != nil {
+		return model.ResourceSpec{}, err
+	}
+	spec.Threshold.TargetHeadroomDays = targetHeadroom
+	if tags != "" {
+		_ = json.Unmarshal([]byte(tags), &spec.Tags)
+	}
+	if spec.Tags == nil {
+		spec.Tags = []string{}
+	}
+	return spec, nil
+}
+
+func (s *Store) UpsertResourceSpec(ctx context.Context, spec model.ResourceSpec) (model.ResourceSpec, error) {
+	spec = normalizeResource(spec)
+	if err := ValidateResourceSpec(spec); err != nil {
+		return model.ResourceSpec{}, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if spec.CreatedAt == "" {
+		spec.CreatedAt = now
+	}
+	spec.UpdatedAt = now
+	tags, _ := json.Marshal(spec.Tags)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO resources
+		(id, name, domain, type, org_group, org_project, org_env, org_module, owner, total, allocated,
+		 unit, tags, threshold_low, threshold_high, target_headroom_days, safety_margin, source_id,
+		 query, window, step, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			name = excluded.name, domain = excluded.domain, type = excluded.type,
+			org_group = excluded.org_group, org_project = excluded.org_project,
+			org_env = excluded.org_env, org_module = excluded.org_module, owner = excluded.owner,
+			total = excluded.total, allocated = excluded.allocated, unit = excluded.unit,
+			tags = excluded.tags, threshold_low = excluded.threshold_low, threshold_high = excluded.threshold_high,
+			target_headroom_days = excluded.target_headroom_days, safety_margin = excluded.safety_margin,
+			source_id = excluded.source_id, query = excluded.query, window = excluded.window,
+			step = excluded.step, updated_at = excluded.updated_at`,
+		spec.ID, spec.Name, spec.Domain, spec.Type, spec.Org.Group, spec.Org.Project, spec.Org.Env,
+		spec.Org.Module, spec.Owner, spec.Total, spec.Allocated, spec.Unit, string(tags),
+		spec.Threshold.Low, spec.Threshold.High, spec.Threshold.TargetHeadroomDays, spec.SafetyMargin,
+		spec.SourceID, spec.Query, spec.Window, spec.Step, spec.CreatedAt, spec.UpdatedAt)
+	if err != nil {
+		return model.ResourceSpec{}, err
+	}
+	return s.GetResourceSpec(ctx, spec.ID)
+}
+
+func (s *Store) DeleteResourceSpec(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM resources WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
+	out := model.Settings{
+		OrgName: "示例集团", RefreshSeconds: 30, DefaultTheme: "dark",
+		RetentionDays: 90, DefaultHeadroom: 30,
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return out, err
+		}
+		switch key {
+		case "orgName":
+			out.OrgName = value
+		case "refreshSeconds":
+			out.RefreshSeconds, _ = strconv.Atoi(value)
+		case "defaultTheme":
+			out.DefaultTheme = value
+		case "retentionDays":
+			out.RetentionDays, _ = strconv.Atoi(value)
+		case "defaultHeadroomDays":
+			out.DefaultHeadroom, _ = strconv.Atoi(value)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) (model.Settings, error) {
+	settings = normalizeSettings(settings)
+	if err := ValidateSettings(settings); err != nil {
+		return model.Settings{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return model.Settings{}, err
+	}
+	defer tx.Rollback()
+	values := map[string]string{
+		"orgName":             settings.OrgName,
+		"refreshSeconds":      strconv.Itoa(settings.RefreshSeconds),
+		"defaultTheme":        settings.DefaultTheme,
+		"retentionDays":       strconv.Itoa(settings.RetentionDays),
+		"defaultHeadroomDays": strconv.Itoa(settings.DefaultHeadroom),
+	}
+	for key, value := range values {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value); err != nil {
+			return model.Settings{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return model.Settings{}, err
+	}
+	return settings, nil
+}
+
+// SeedFromConfig imports a capacity.yaml into an empty database. It is used on
+// first boot; it never overwrites an existing installation.
+func (s *Store) SeedFromConfig(ctx context.Context, cfg *config.Config) error {
+	if cfg == nil {
+		return errors.New("nil config")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM sources) + (SELECT COUNT(*) FROM resources)`).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrNotEmpty
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, cs := range cfg.Sources {
+		src := normalizeSource(model.SourceConfig{
+			ID: cs.ID, Name: cs.Name, Kind: cs.Kind, URL: cs.URL,
+			UsernameEnv: cs.UsernameEnv, PasswordEnv: cs.PasswordEnv,
+			Timeout: cs.Timeout, Options: map[string]string{}, Enabled: true,
+		})
+		enabled := 0
+		if src.Enabled {
+			enabled = 1
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sources
+			(id, name, kind, url, username_env, password_env, timeout, enabled, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			src.ID, src.Name, src.Kind, src.URL, src.UsernameEnv, src.PasswordEnv, src.Timeout, enabled, now, now); err != nil {
+			return err
+		}
+	}
+	for _, cr := range cfg.Resources {
+		spec := normalizeResource(model.ResourceSpec{
+			ID: cr.ID, Name: cr.Name, Domain: cr.Domain, Type: cr.Type,
+			Org:   model.Org{Group: cr.Org.Group, Project: cr.Org.Project, Env: cr.Org.Env, Module: cr.Org.Module},
+			Owner: cr.Owner, Total: cr.Total, Allocated: cr.Allocated, Unit: cr.Unit, Tags: cr.Tags,
+			Threshold:    model.Threshold{Low: cr.Threshold.Low, High: cr.Threshold.High, TargetHeadroomDays: cr.Threshold.TargetHeadroomDays},
+			SafetyMargin: cr.SafetyMargin, SourceID: cr.Source, Query: cr.Query, Window: cr.Window, Step: cr.Step,
+		})
+		tags, _ := json.Marshal(spec.Tags)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO resources
+			(id, name, domain, type, org_group, org_project, org_env, org_module, owner, total, allocated,
+			 unit, tags, threshold_low, threshold_high, target_headroom_days, safety_margin, source_id,
+			 query, window, step, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			spec.ID, spec.Name, spec.Domain, spec.Type, spec.Org.Group, spec.Org.Project, spec.Org.Env,
+			spec.Org.Module, spec.Owner, spec.Total, spec.Allocated, spec.Unit, string(tags),
+			spec.Threshold.Low, spec.Threshold.High, spec.Threshold.TargetHeadroomDays, spec.SafetyMargin,
+			spec.SourceID, spec.Query, spec.Window, spec.Step, now, now); err != nil {
+			return err
+		}
+	}
+	settings := normalizeSettings(model.Settings{
+		OrgName: firstGroup(cfg.Resources), RefreshSeconds: 30, DefaultTheme: "dark",
+		RetentionDays: 90, DefaultHeadroom: 30,
+	})
+	for key, value := range map[string]string{
+		"orgName": settings.OrgName, "refreshSeconds": "30", "defaultTheme": "dark",
+		"retentionDays": "90", "defaultHeadroomDays": "30",
+	} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)`, key, value); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func firstGroup(resources []config.Resource) string {
+	for _, r := range resources {
+		if r.Org.Group != "" {
+			return r.Org.Group
+		}
+	}
+	return "示例集团"
+}
+
+func normalizeSource(src model.SourceConfig) model.SourceConfig {
+	if src.Options == nil {
+		src.Options = map[string]string{}
+	}
+	src.ID = strings.TrimSpace(src.ID)
+	src.Name = strings.TrimSpace(src.Name)
+	src.Kind = strings.TrimSpace(src.Kind)
+	src.URL = strings.TrimSpace(src.URL)
+	src.UsernameEnv = strings.TrimSpace(src.UsernameEnv)
+	src.PasswordEnv = strings.TrimSpace(src.PasswordEnv)
+	src.Timeout = strings.TrimSpace(src.Timeout)
+	if src.Name == "" {
+		src.Name = src.ID
+	}
+	if src.Kind == "" {
+		src.Kind = "prometheus"
+	}
+	if src.Timeout == "" {
+		src.Timeout = "12s"
+	}
+	return src
+}
+
+func normalizeResource(spec model.ResourceSpec) model.ResourceSpec {
+	spec.ID = strings.TrimSpace(spec.ID)
+	spec.Name = strings.TrimSpace(spec.Name)
+	spec.Domain = strings.TrimSpace(spec.Domain)
+	spec.Type = strings.TrimSpace(spec.Type)
+	spec.Owner = strings.TrimSpace(spec.Owner)
+	spec.Unit = strings.TrimSpace(spec.Unit)
+	spec.SourceID = strings.TrimSpace(spec.SourceID)
+	spec.Query = strings.TrimSpace(spec.Query)
+	spec.Window = strings.TrimSpace(spec.Window)
+	spec.Step = strings.TrimSpace(spec.Step)
+	if spec.Name == "" {
+		spec.Name = spec.ID
+	}
+	if spec.Window == "" {
+		spec.Window = "30d"
+	}
+	if spec.Step == "" {
+		spec.Step = "1h"
+	}
+	if spec.Threshold.Low == 0 && spec.Threshold.High == 0 {
+		spec.Threshold.Low = 40
+		spec.Threshold.High = 80
+	}
+	if spec.Threshold.TargetHeadroomDays == 0 {
+		spec.Threshold.TargetHeadroomDays = 30
+	}
+	if spec.SafetyMargin == 0 {
+		spec.SafetyMargin = 0.9
+	}
+	if spec.Tags == nil {
+		spec.Tags = []string{}
+	}
+	return spec
+}
+
+func decodeOptions(raw string) map[string]string {
+	out := map[string]string{}
+	if raw == "" {
+		return out
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return map[string]string{}
+	}
+	if out == nil {
+		return map[string]string{}
+	}
+	return out
+}
+
+func normalizeSettings(settings model.Settings) model.Settings {
+	settings.OrgName = strings.TrimSpace(settings.OrgName)
+	if settings.OrgName == "" {
+		settings.OrgName = "示例集团"
+	}
+	if settings.RefreshSeconds == 0 {
+		settings.RefreshSeconds = 30
+	}
+	if settings.DefaultTheme == "" {
+		settings.DefaultTheme = "dark"
+	}
+	if settings.RetentionDays == 0 {
+		settings.RetentionDays = 90
+	}
+	if settings.DefaultHeadroom == 0 {
+		settings.DefaultHeadroom = 30
+	}
+	return settings
+}
+
+// ValidateSource checks the fields that would otherwise fail at query time.
+func ValidateSource(src model.SourceConfig) error {
+	if src.ID == "" {
+		return errors.New("source id is required")
+	}
+	if src.Name == "" {
+		return errors.New("source name is required")
+	}
+	if src.Kind == "" {
+		return errors.New("source kind is required")
+	}
+	if src.URL == "" {
+		return errors.New("source url is required")
+	}
+	u, err := url.Parse(src.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("source url must be an http(s) URL")
+	}
+	if _, err := config.ParseWindow(src.Timeout); err != nil {
+		return fmt.Errorf("source timeout: %w", err)
+	}
+	return nil
+}
+
+// ValidateResourceSpec checks inventory semantics. Source existence is checked
+// by the API because it needs the store context.
+func ValidateResourceSpec(spec model.ResourceSpec) error {
+	if spec.ID == "" {
+		return errors.New("resource id is required")
+	}
+	if spec.Name == "" {
+		return errors.New("resource name is required")
+	}
+	if spec.Domain == "" || spec.Type == "" {
+		return errors.New("domain and type are required")
+	}
+	if spec.Total <= 0 {
+		return errors.New("total must be positive")
+	}
+	if spec.Allocated < 0 {
+		return errors.New("allocated must not be negative")
+	}
+	if spec.Unit == "" {
+		return errors.New("unit is required")
+	}
+	if spec.Threshold.Low < 0 || spec.Threshold.High > 100 || spec.Threshold.Low >= spec.Threshold.High {
+		return errors.New("threshold must satisfy 0 <= low < high <= 100")
+	}
+	if spec.Threshold.TargetHeadroomDays <= 0 {
+		return errors.New("targetHeadroomDays must be positive")
+	}
+	if spec.SafetyMargin <= 0 || spec.SafetyMargin > 1 {
+		return errors.New("safetyMargin must be in (0, 1]")
+	}
+	if spec.SourceID == "" && spec.Query != "" {
+		return errors.New("query requires a source")
+	}
+	if spec.SourceID != "" && spec.Query == "" {
+		return errors.New("query is required when a source is selected")
+	}
+	window, err := config.ParseWindow(spec.Window)
+	if err != nil {
+		return fmt.Errorf("window: %w", err)
+	}
+	step, err := config.ParseWindow(spec.Step)
+	if err != nil {
+		return fmt.Errorf("step: %w", err)
+	}
+	if step > window {
+		return errors.New("step must not be larger than window")
+	}
+	return nil
+}
+
+// ValidateSettings checks instance-level preferences.
+func ValidateSettings(settings model.Settings) error {
+	if settings.OrgName == "" {
+		return errors.New("orgName is required")
+	}
+	if settings.RefreshSeconds < 5 || settings.RefreshSeconds > 3600 {
+		return errors.New("refreshSeconds must be between 5 and 3600")
+	}
+	if settings.DefaultTheme != "dark" && settings.DefaultTheme != "light" {
+		return errors.New("defaultTheme must be dark or light")
+	}
+	if settings.RetentionDays < 1 || settings.RetentionDays > 3650 {
+		return errors.New("retentionDays must be between 1 and 3650")
+	}
+	if settings.DefaultHeadroom < 1 || settings.DefaultHeadroom > 365 {
+		return errors.New("defaultHeadroomDays must be between 1 and 365")
+	}
+	return nil
+}

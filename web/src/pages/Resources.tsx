@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search } from "lucide-react";
+import { AlertTriangle, Boxes, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../api";
-import type { Domain, Level, Resource } from "../types";
+import { useAuth } from "../auth";
+import { useInstance } from "../instance";
+import type { Domain, Level, Resource, ResourceSpec } from "../types";
 import { Waterline } from "../components/Waterline";
 import { Sparkline } from "../components/Sparkline";
 import { QualityText } from "../components/StatusPill";
+import { ResourceForm } from "../components/ResourceForm";
+import { Badge, ConfirmDialog, EmptyState, IconButton, Skeleton, useToast } from "../components/ui";
 import { domainLabel, domainShort, formatDays, formatNumber, levelLabel } from "../format";
 
-const domains: Array<{ key: Domain | "all"; label: string }> = [
+const baseDomains: Array<{ key: Domain | "all"; label: string }> = [
   { key: "all", label: "全部" },
   { key: "k8s", label: "K8s" },
   { key: "vm", label: "虚拟机" },
@@ -26,156 +30,263 @@ const levels: Array<{ key: Level | "all"; label: string }> = [
 ];
 
 export function Resources() {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { can } = useAuth();
+  const canManage = can("resources:manage");
+  const { connections, refresh: refreshInstance } = useInstance();
   const [rows, setRows] = useState<Resource[]>([]);
+  const [specs, setSpecs] = useState<ResourceSpec[]>([]);
+  const [loading, setLoading] = useState(true);
   const [domain, setDomain] = useState<Domain | "all">("all");
   const [level, setLevel] = useState<Level | "all">("all");
   const [q, setQ] = useState("");
-  const navigate = useNavigate();
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSpec, setEditingSpec] = useState<ResourceSpec | null>(null);
+  const [deleting, setDeleting] = useState<ResourceSpec | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [resources, definitions] = await Promise.all([api.resources(), api.resourceSpecs()]);
+      setRows(resources);
+      setSpecs(definitions);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
 
   useEffect(() => {
-    api.resources().then(setRows).catch(() => setRows([]));
-  }, []);
+    void load();
+  }, [load]);
+
+  const domains = useMemo(() => {
+    const known = new Set(baseDomains.map((item) => item.key));
+    const extra = Array.from(new Set(rows.map((row) => row.domain)))
+      .filter((item) => !known.has(item))
+      .map((item) => ({ key: item, label: domainLabel(item) }));
+    return [...baseDomains, ...extra];
+  }, [rows]);
+
+  const specByID = useMemo(() => new Map(specs.map((spec) => [spec.id, spec])), [specs]);
+  const sourceName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const source of connections) map.set(source.config.id, source.name);
+    return map;
+  }, [connections]);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (domain !== "all" && r.domain !== domain) return false;
-      if (level !== "all" && r.level !== level) return false;
+    return rows.filter((resource) => {
+      if (domain !== "all" && resource.domain !== domain) return false;
+      if (level !== "all" && resource.level !== level) return false;
       if (needle) {
-        const hay = `${r.name} ${r.org.project} ${r.org.module} ${r.owner} ${r.tags.join(" ")}`.toLowerCase();
+        const hay = `${resource.name} ${resource.org.project} ${resource.org.module} ${resource.owner} ${resource.tags.join(" ")}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
     });
   }, [rows, domain, level, q]);
 
+  const openCreate = () => {
+    setEditingSpec(null);
+    setFormOpen(true);
+  };
+
+  const openEdit = (resource: Resource) => {
+    const spec = specByID.get(resource.id);
+    if (!spec) {
+      toast("该资源来自演示数据，没有可编辑的配置", "info");
+      return;
+    }
+    setEditingSpec(spec);
+    setFormOpen(true);
+  };
+
+  const remove = async () => {
+    if (!deleting) return;
+    setDeletingBusy(true);
+    try {
+      await api.deleteResourceSpec(deleting.id);
+      await Promise.all([load(), refreshInstance()]);
+      toast(`已删除资源「${deleting.name}」`, "success");
+      setDeleting(null);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  const high = rows.filter((row) => row.level === "high").length;
+  const unknown = rows.filter((row) => row.level === "unknown").length;
+
   return (
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Resources</div>
+          <div className="eyebrow">Resource Catalog</div>
           <h1 className="page-title">资源水位</h1>
           <p className="page-sub">
-            同一张表里比较不同域的资源。水位、余量、负责人和数据质量是四个必看列。
+            同一张表里比较不同域的资源。水位、余量、负责人和数据质量是四个必看列；
+            没有数据的资源不会被当成 0。
           </p>
         </div>
+        {canManage ? (
+          <button className="btn btn-primary" onClick={openCreate}>
+            <Plus size={14} /> 新增资源
+          </button>
+        ) : (
+          <span className="readonly-chip">只读视图</span>
+        )}
       </div>
 
-      <div className="toolbar">
+      <div className="stat-row stat-row-3">
+        <div className="plain-stat"><span>资源总数</span><b>{rows.length}</b><small>{new Set(rows.map((row) => row.domain)).size} 个域</small></div>
+        <div className="plain-stat"><span><AlertTriangle size={13} /> 高水位</span><b className="text-red">{high}</b><small>按 80% 策略判定</small></div>
+        <div className="plain-stat"><span><Boxes size={13} /> 未接入指标</span><b>{unknown}</b><small>不参与水位计算</small></div>
+      </div>
+
+      <div className="toolbar toolbar-stack">
         <div className="chip-row">
-          {domains.map((d) => (
-            <button
-              key={d.key}
-              className={`chip ${domain === d.key ? "active" : ""}`}
-              onClick={() => setDomain(d.key)}
-            >
-              {d.label}
+          {domains.map((item) => (
+            <button key={item.key} className={`chip ${domain === item.key ? "active" : ""}`} onClick={() => setDomain(item.key)}>
+              {item.label}
             </button>
           ))}
         </div>
-        <div className="row">
+        <div className="toolbar-right">
           <div className="chip-row">
-            {levels.map((l) => (
-              <button
-                key={l.key}
-                className={`chip ${level === l.key ? "active" : ""}`}
-                onClick={() => setLevel(l.key)}
-              >
-                {l.label}
+            {levels.map((item) => (
+              <button key={item.key} className={`chip ${level === item.key ? "active" : ""}`} onClick={() => setLevel(item.key)}>
+                {item.label}
               </button>
             ))}
           </div>
           <div className="search">
-            <Search size={13} />
-            <input
-              className="input"
-              placeholder="搜索资源 / 项目 / 负责人"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
+            <Search size={14} />
+            <input className="input" placeholder="搜索资源 / 项目 / 负责人" value={q} onChange={(event) => setQ(event.target.value)} />
           </div>
         </div>
       </div>
 
       <section className="card">
-        <div className="card-body" style={{ paddingTop: 6 }}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>资源</th>
-                <th>域</th>
-                <th style={{ minWidth: 170 }}>水位</th>
-                <th>余量</th>
-                <th>30 天趋势</th>
-                <th>负责人</th>
-                <th>数据质量</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r) => (
-                <tr key={r.id} className="clickable" onClick={() => navigate(`/resources/${r.id}`)}>
-                  <td>
-                    <div className="cell-main">{r.name}</div>
-                    <div className="cell-sub">
-                      {r.org.project} / {r.org.module}
-                    </div>
-                  </td>
-                  <td>
-                    <span className="tag">{domainShort[r.domain]}</span>
-                  </td>
-                  <td>
-                    <Waterline value={r.waterLevel} level={r.level} threshold={r.threshold} />
-                  </td>
-                  <td>
-                    <span
-                      className="mono"
-                      style={{
-                        color:
-                          r.level === "unknown"
-                            ? "var(--muted-2)"
-                            : r.headroomDays <= 7
-                              ? "var(--red)"
-                              : r.headroomDays <= 30
-                                ? "var(--amber)"
-                                : "var(--muted)",
-                      }}
-                    >
-                      {r.level === "unknown" ? "—" : formatDays(r.headroomDays)}
-                    </span>
-                  </td>
-                  <td>
-                    <Sparkline
-                      values={r.series.map((p) => p.p95)}
-                      color={
-                        r.level === "high"
-                          ? "var(--red)"
-                          : r.level === "low"
-                            ? "var(--green)"
-                            : "var(--accent)"
-                      }
-                    />
-                  </td>
-                  <td className="muted">{r.owner}</td>
-                  <td>
-                    <QualityText quality={r.dataQuality} />
-                  </td>
+        <div className="card-body table-wrap">
+          {loading ? (
+            <Skeleton lines={7} />
+          ) : (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>资源</th>
+                  <th>域</th>
+                  <th style={{ minWidth: 170 }}>水位</th>
+                  <th>余量</th>
+                  <th>30 天趋势</th>
+                  <th>数据源</th>
+                  <th>负责人</th>
+                  <th>数据质量</th>
+                  <th className="th-actions">操作</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {filtered.length === 0 && (
-            <div className="empty">
-              <div className="empty-title">没有匹配的资源</div>
-              <div>试试清空搜索，或切换到其他域。</div>
-            </div>
+              </thead>
+              <tbody>
+                {filtered.map((resource) => (
+                  <tr key={resource.id} className="clickable" onClick={() => navigate(`/resources/${resource.id}`)}>
+                    <td>
+                      <div className="cell-main">{resource.name}</div>
+                      <div className="cell-sub">{resource.org.project} / {resource.org.module}</div>
+                    </td>
+                    <td><span className="tag">{domainShort(resource.domain)}</span></td>
+                    <td><Waterline value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>
+                    <td>
+                      <span
+                        className="mono"
+                        style={{
+                          color:
+                            resource.level === "unknown"
+                              ? "var(--muted-2)"
+                              : resource.headroomDays <= 7
+                                ? "var(--red)"
+                                : resource.headroomDays <= 30
+                                  ? "var(--amber)"
+                                  : "var(--muted)",
+                        }}
+                      >
+                        {resource.level === "unknown" ? "—" : formatDays(resource.headroomDays)}
+                      </span>
+                    </td>
+                    <td>
+                      <Sparkline
+                        values={(resource.series ?? []).map((point) => point.p95)}
+                        color={resource.level === "high" ? "var(--red)" : resource.level === "low" ? "var(--green)" : "var(--accent)"}
+                      />
+                    </td>
+                    <td>
+                      <Badge tone={resource.sourceKind === "inventory" || resource.sourceKind === "disabled" ? "neutral" : "accent"} subtle>
+                        {sourceName.get(resource.sourceId) ?? (resource.sourceKind === "inventory" ? "资源目录" : resource.sourceId || "未绑定")}
+                      </Badge>
+                    </td>
+                    <td className="muted">{resource.owner || "—"}</td>
+                    <td><QualityText quality={resource.dataQuality} /></td>
+                    <td>
+                      {canManage ? (
+                        <div className="row-actions" onClick={(event) => event.stopPropagation()}>
+                          <IconButton label="编辑资源" onClick={() => openEdit(resource)}>
+                            <Pencil size={14} />
+                          </IconButton>
+                          {specByID.has(resource.id) && (
+                            <IconButton label="删除资源" danger onClick={() => setDeleting(specByID.get(resource.id) ?? null)}>
+                              <Trash2 size={14} />
+                            </IconButton>
+                          )}
+                        </div>
+                      ) : <span className="small muted-2">—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {!loading && filtered.length === 0 && (
+            <EmptyState
+              icon={<Boxes size={26} />}
+              title={rows.length === 0 ? "资源目录还是空的" : "没有匹配的资源"}
+              description={rows.length === 0 ? "先接入数据源，或直接创建一条资源记录。" : "试试清空搜索，或切换到其他域。"}
+              action={rows.length === 0 && canManage ? <button className="btn btn-primary" onClick={openCreate}><Plus size={14} /> 新增资源</button> : undefined}
+              compact
+            />
           )}
         </div>
       </section>
 
       <div className="small muted-2 section-gap">
-        共 {filtered.length} / {rows.length} 个资源。{level !== "all" && `当前筛选：${levelLabel[level]}。`}
-        {domain !== "all" && `域：${domainLabel[domain]}。`}
+        共 {filtered.length} / {rows.length} 个资源。
+        {level !== "all" && ` 当前筛选：${levelLabel[level]}。`}
+        {domain !== "all" && ` 域：${domainLabel(domain)}。`}
       </div>
+
+      <ResourceForm
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        spec={editingSpec}
+        sources={connections}
+        onSaved={async () => {
+          await Promise.all([load(), refreshInstance()]);
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        title="删除资源"
+        message={`确认删除「${deleting?.name ?? ""}」？该资源的历史水位和评审引用会保留在报告中，但不再参与新的计算。`}
+        confirmLabel="删除"
+        busy={deletingBusy}
+        onConfirm={remove}
+        onClose={() => setDeleting(null)}
+      />
     </>
   );
 }

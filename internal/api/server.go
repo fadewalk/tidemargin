@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -12,39 +13,107 @@ import (
 	"strconv"
 	"strings"
 
+	"waterline/internal/auth"
 	"waterline/internal/capacity"
+	"waterline/internal/connector"
 	"waterline/internal/demo"
 	"waterline/internal/model"
+	"waterline/internal/store"
 )
 
-const Version = "0.3.0"
+const Version = "0.5.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
 type Server struct {
 	provider model.Provider
+	store    *store.Store
+	registry *connector.Registry
+	auth     *auth.Service
 }
 
-// New returns a Server. A nil provider falls back to the synthetic dataset.
+// New returns a read-only Server. A nil provider falls back to the synthetic
+// dataset.
 func New(provider model.Provider) *Server {
 	if provider == nil {
 		provider = demo.Provider{}
 	}
-	return &Server{provider: provider}
+	return &Server{provider: provider, registry: connector.DefaultRegistry()}
 }
 
-// Register wires all routes onto mux.
+// NewManaged wires the SQLite store and connector registry, enabling the
+// configuration console. The provider may implement Reload so writes take
+// effect immediately.
+func NewManaged(provider model.Provider, st *store.Store, reg *connector.Registry) *Server {
+	if provider == nil {
+		provider = demo.Provider{}
+	}
+	if reg == nil {
+		reg = connector.DefaultRegistry()
+	}
+	return &Server{provider: provider, store: st, registry: reg}
+}
+
+// WithAuth enables cookie-session authentication and role checks. Without it
+// the server stays in the demo/test mode used by the original read-only build.
+func (s *Server) WithAuth(service *auth.Service) *Server {
+	s.auth = service
+	return s
+}
+
+// Register wires all routes onto mux. Auth routes are public by design; every
+// data and management route is wrapped with an explicit permission, so adding
+// a handler without a role is a compile-time-visible omission rather than an
+// accidental open endpoint.
 func (s *Server) Register(mux *http.ServeMux) {
+	// Public: health checks, bootstrap/login, and metrics scraping.
 	mux.HandleFunc("GET /api/health", s.health)
-	mux.HandleFunc("GET /api/overview", s.overview)
-	mux.HandleFunc("GET /api/resources", s.resources)
-	mux.HandleFunc("GET /api/resources/{id}", s.resource)
-	mux.HandleFunc("GET /api/reviews", s.reviews)
-	mux.HandleFunc("GET /api/reviews/{id}", s.review)
-	mux.HandleFunc("GET /api/report", s.report)
-	mux.HandleFunc("GET /api/sources", s.sources)
-	mux.HandleFunc("POST /api/what-if", s.whatIf)
+	mux.HandleFunc("GET /api/auth/status", s.authStatus)
+	mux.HandleFunc("POST /api/auth/setup", s.authSetup)
+	mux.HandleFunc("POST /api/auth/login", s.authLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.authLogout)
 	mux.HandleFunc("GET /metrics", s.metrics)
+
+	// Authenticated read surface.
+	mux.Handle("GET /api/auth/me", s.require(auth.PermView, s.authMe))
+	mux.Handle("GET /api/overview", s.require(auth.PermView, s.overview))
+	mux.Handle("GET /api/resources", s.require(auth.PermView, s.resources))
+	mux.Handle("GET /api/resources/{id}", s.require(auth.PermView, s.resource))
+	mux.Handle("GET /api/reviews", s.require(auth.PermView, s.reviews))
+	mux.Handle("GET /api/reviews/{id}", s.require(auth.PermView, s.review))
+	mux.Handle("POST /api/reviews", s.require(auth.PermWriteReviews, s.createReview))
+	mux.Handle("PUT /api/reviews/{id}", s.require(auth.PermWriteReviews, s.updateReview))
+	mux.Handle("DELETE /api/reviews/{id}", s.require(auth.PermWriteReviews, s.deleteReview))
+	mux.Handle("POST /api/reviews/{id}/transition", s.require(auth.PermWriteReviews, s.transitionReview))
+	mux.Handle("GET /api/report", s.require(auth.PermView, s.report))
+	mux.Handle("GET /api/sources", s.require(auth.PermView, s.sources))
+	mux.Handle("POST /api/what-if", s.require(auth.PermView, s.whatIf))
+	mux.Handle("GET /api/connectors", s.require(auth.PermView, s.connectors))
+	mux.Handle("GET /api/connections", s.require(auth.PermView, s.connections))
+	mux.Handle("GET /api/connections/{id}", s.require(auth.PermView, s.getConnection))
+	mux.Handle("GET /api/resource-specs", s.require(auth.PermView, s.resourceSpecs))
+	mux.Handle("GET /api/resource-specs/{id}", s.require(auth.PermView, s.resourceSpec))
+	mux.Handle("GET /api/settings", s.require(auth.PermView, s.getSettings))
+
+	// Configuration writes.
+	mux.Handle("POST /api/connections", s.require(auth.PermManageSources, s.createConnection))
+	mux.Handle("PUT /api/connections/{id}", s.require(auth.PermManageSources, s.updateConnection))
+	mux.Handle("DELETE /api/connections/{id}", s.require(auth.PermManageSources, s.deleteConnection))
+	mux.Handle("POST /api/connections/test", s.require(auth.PermManageSources, s.testConnection))
+	mux.Handle("POST /api/connections/{id}/test", s.require(auth.PermManageSources, s.testStoredConnection))
+	mux.Handle("POST /api/resource-specs", s.require(auth.PermManageResources, s.createResourceSpec))
+	mux.Handle("PUT /api/resource-specs/{id}", s.require(auth.PermManageResources, s.updateResourceSpec))
+	mux.Handle("DELETE /api/resource-specs/{id}", s.require(auth.PermManageResources, s.deleteResourceSpec))
+	mux.Handle("PUT /api/settings", s.require(auth.PermManageSettings, s.saveSettings))
+	mux.Handle("POST /api/admin/reload", s.require(auth.PermManageSources, s.adminReload))
+
+	// Identity administration.
+	mux.Handle("GET /api/users", s.require(auth.PermManageUsers, s.listUsers))
+	mux.Handle("POST /api/users", s.require(auth.PermManageUsers, s.createUser))
+	mux.Handle("PUT /api/users/{id}", s.require(auth.PermManageUsers, s.updateUser))
+	mux.Handle("POST /api/users/{id}/password", s.require(auth.PermManageUsers, s.resetUserPassword))
+	mux.Handle("DELETE /api/users/{id}", s.require(auth.PermManageUsers, s.deleteUser))
+	mux.Handle("GET /api/audit", s.require(auth.PermReadAudit, s.auditLog))
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -55,14 +124,19 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 			status = "degraded"
 		}
 	}
+	storage := "demo"
+	if s.store != nil {
+		storage = "sqlite"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": status, "version": Version, "mode": ds.Mode, "sources": len(ds.Sources),
+		"storage": storage, "managed": s.store != nil,
 	})
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	ds := s.provider.Snapshot(r.Context())
-	writeJSON(w, http.StatusOK, demo.OverviewFor(ds.Resources, ds.Reviews))
+	writeJSON(w, http.StatusOK, demo.OverviewFor(ds.Resources, s.reviewsFor(r.Context(), ds)))
 }
 
 func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
@@ -103,21 +177,40 @@ func (s *Server) resource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reviews(w http.ResponseWriter, r *http.Request) {
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	ds := s.provider.Snapshot(r.Context())
-	status := r.URL.Query().Get("status")
-	out := make([]model.Review, 0, len(ds.Reviews))
-	for _, rv := range ds.Reviews {
-		if status != "" && rv.Status != status {
-			continue
+	out := make([]model.Review, 0)
+	if s.store != nil {
+		rows, err := s.store.ListReviews(r.Context(), status)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
-		out = append(out, rv)
+		for _, row := range rows {
+			out = append(out, s.hydrateReview(ds.Resources, row))
+		}
+	} else {
+		for _, rv := range ds.Reviews {
+			if status == "" || rv.Status == status {
+				out = append(out, rv)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) review(w http.ResponseWriter, r *http.Request) {
-	ds := s.provider.Snapshot(r.Context())
 	id := r.PathValue("id")
+	ds := s.provider.Snapshot(r.Context())
+	if s.store != nil {
+		rv, err := s.store.GetReview(r.Context(), id)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, s.hydrateReview(ds.Resources, rv))
+		return
+	}
 	for _, rv := range ds.Reviews {
 		if rv.ID == id {
 			writeJSON(w, http.StatusOK, rv)
@@ -127,8 +220,53 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotFound, "review not found")
 }
 
+// reviewsFor returns the authoritative review set for aggregate views. In
+// managed mode SQLite is the source of truth; the provider's demo reviews are
+// only a fallback for the read-only demo server.
+func (s *Server) reviewsFor(ctx context.Context, ds model.Dataset) []model.Review {
+	if s.store == nil {
+		return ds.Reviews
+	}
+	rows, err := s.store.ListReviews(ctx, "")
+	if err != nil {
+		return []model.Review{}
+	}
+	out := make([]model.Review, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, s.hydrateReview(ds.Resources, row))
+	}
+	return out
+}
+
+func (s *Server) hydrateReview(resources []model.Resource, rv model.Review) model.Review {
+	byID := make(map[string]model.Resource, len(resources))
+	for _, resource := range resources {
+		byID[resource.ID] = resource
+	}
+	rv.Resources = make([]model.Resource, 0, len(rv.ResourceIDs))
+	for _, id := range rv.ResourceIDs {
+		if resource, ok := byID[id]; ok {
+			rv.Resources = append(rv.Resources, resource)
+		}
+	}
+	if rv.ResourceIDs == nil {
+		rv.ResourceIDs = []string{}
+	}
+	if rv.Evidence == nil {
+		rv.Evidence = []model.Evidence{}
+	}
+	if rv.Timeline == nil {
+		rv.Timeline = []model.TimelineEvent{}
+	}
+	return rv
+}
+
 func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	ds := s.provider.Snapshot(r.Context())
+	if s.store != nil {
+		writeJSON(w, http.StatusOK, demo.ReportFor(ds.Resources, s.reviewsFor(r.Context(), ds)))
+		return
+	}
 	writeJSON(w, http.StatusOK, ds.Report)
 }
 
@@ -254,5 +392,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	writeErrorCode(w, status, msg, "")
+}
+
+func writeErrorCode(w http.ResponseWriter, status int, msg, code string) {
+	body := map[string]string{"error": msg}
+	if code != "" {
+		body["code"] = code
+	}
+	writeJSON(w, status, body)
 }

@@ -1,0 +1,16 @@
+services:
+  waterline:
+    build: .
+    ports:
+      - "8787:8787"
+    volumes:
+      - waterline-data:/data
+    environment:
+      # Optional credentials referenced by a managed source. The database only
+      # stores these variable names, never their values.
+      PROM_USER: ""
+      PROM_PASSWORD: ""
+    restart: unless-stopped
+
+volumes:
+  waterline-data:

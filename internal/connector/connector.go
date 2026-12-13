@@ -1,5 +1,3 @@
-// Package connector defines the seam between Waterline and the systems that
-// hold capacity facts. Prometheus is one implementation, not the model.
 package connector
 
 import (
@@ -26,11 +24,25 @@ type RangeResult struct {
 	ComputedAt time.Time
 }
 
-// Connector is the minimal contract. Inventory, ownership and billing sources
-// can implement different interfaces later; metrics sources share this one.
+// Connector is the narrow base contract. A connector is a facts adapter, not
+// an alert pipeline: it discovers or measures, and it can always answer whether
+// its upstream is reachable.
 type Connector interface {
 	ID() string
 	Kind() string
 	Health(ctx context.Context) error
+}
+
+// MetricsConnector reads a time series and returns evidence-backed points.
+type MetricsConnector interface {
+	Connector
 	QueryRange(ctx context.Context, q RangeQuery) (RangeResult, error)
+}
+
+// InventoryConnector discovers resource specs (inventory + ownership). It is
+// intentionally not implemented by Prometheus; keeping it separate prevents a
+// metrics adapter from pretending to know who owns a host.
+type InventoryConnector interface {
+	Connector
+	Discover(ctx context.Context) ([]model.ResourceSpec, error)
 }

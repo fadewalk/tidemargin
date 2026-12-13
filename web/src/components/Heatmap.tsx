@@ -10,9 +10,9 @@ export function Heatmap({ cells }: { cells: HeatmapCell[] }) {
           key={cell.resourceId}
           to={`/resources/${cell.resourceId}`}
           className={`heat-cell ${cell.level}`}
-          title={`${cell.module} · ${domainShort[cell.domain]}`}
+          title={`${cell.module} · ${domainShort(cell.domain)}`}
         >
-          <div className="heat-domain">{domainShort[cell.domain]}</div>
+          <div className="heat-domain">{domainShort(cell.domain)}</div>
           <div className="heat-name">{cell.module}</div>
           <div className="heat-value">
             {cell.level === "unknown" ? "—" : `${cell.waterLevel.toFixed(0)}%`}

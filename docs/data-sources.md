@@ -7,21 +7,32 @@
 | 事实 | 回答的问题 | 典型来源 |
 |---|---|---|
 | 指标 | 实际用了多少、峰值多少、涨得多快 | Prometheus、VictoriaMetrics、云监控、exporter |
-| 资源目录 | 总量多少、分配多少、属于哪个集群/池 | K8s API、CMDB、云资源 API、存储管理 API |
-| 归属 | 谁负责、哪个项目/环境/模块 | CMDB、K8s labels、服务目录 |
+| 资源目录 | 总量多少、分配多少、属于哪个集群/池 | SQLite、K8s API、CMDB、云资源 API |
+| 归属 | 谁负责、哪个项目/环境/模块 | SQLite、CMDB、K8s labels、服务目录 |
 
 Waterline 不要求一个数据源同时提供三类事实。连接器只负责把外部事实归一化成 `Resource / Point / Evidence`，水位、余量、评审由模型层计算。
 
 这也是它和“再接一个 Grafana 数据源”的区别：Grafana 数据源产出图，Waterline 连接器产出**可引用的证据**。
 
-## 当前契约
+## 当前契约（v0.5）
+
+连接器拆成三个层次，避免让只提供指标的 adapter 被迫实现库存发现：
 
 ```go
 type Connector interface {
     ID() string
     Kind() string
     Health(ctx context.Context) error
+}
+
+type MetricsConnector interface {
+    Connector
     QueryRange(ctx context.Context, q RangeQuery) (RangeResult, error)
+}
+
+type InventoryConnector interface {
+    Connector
+    Discover(ctx context.Context) ([]model.ResourceSpec, error)
 }
 
 type RangeQuery struct {
@@ -43,12 +54,43 @@ type RangeResult struct {
 
 - **一个 binding 只解析出一条序列。** 聚合写在 PromQL 里（`sum` / `avg` / `max by (...)`），连接器不替用户猜。
 - **只读。** 不写被监控系统，不触发扩容，不修改 CMDB。
-- **凭据不进仓库。** 用 CLI 参数、环境变量或 Secret 注入。
-- **失败可见。** 配置模式下查询失败会把资源标为 `unknown`，数据源标为 `degraded/error`；演示模式才回退到合成数据并在页面标注。
+- **凭据不进仓库。** 数据库只保存环境变量名；Secret 由部署环境注入。
+- **失败可见。** 查询失败会把资源标为 `unknown`，数据源标为 `degraded/error`；只有 demo 模式才回退到合成数据并在页面标注。
+- **能力可组合。** `metrics` / `inventory` / `ownership` 是三种能力；K8s/CMDB 这类源可以只提供后两种。
 
 ### 为什么不把多条序列相加
 
 把多个 Pod 的 CPU ratio 相加，会得到 300%、500% 这种“看起来像水位、实际没有物理意义”的数字。把多个集群的磁盘使用率相加同样错误。容量结论必须可解释，所以连接器宁可报错，也不做隐式聚合。
+
+## Connector Registry
+
+`internal/connector/registry.go` 用静态注册表把连接器元数据暴露给管理台：
+
+```go
+type Descriptor struct {
+    Kind         string        // prometheus / victoriametrics / kubernetes / cmdb ...
+    Name         string
+    Vendor       string
+    Description  string
+    Status       string        // stable | beta | planned
+    Capabilities []Capability  // metrics | inventory | ownership
+    ConfigFields []ConfigField // 前端据此渲染配置表单
+    Scopes       []Scope       // 接入前展示只读权限
+    Docs         string
+}
+
+type Factory func(model.SourceConfig) (Connector, error)
+```
+
+管理台接入流程：
+
+1. `GET /api/connectors` 拉取目录与字段 schema。
+2. 用户选择 stable 连接器，前端按 `configFields` 渲染表单（text/url/password/select/toggle）。
+3. `POST /api/connections/test` 构建临时 connector 并 `Health`，返回逐步检查结果。
+4. 保存后写入 SQLite，`Provider.Reload()` 重建运行期 catalog。
+5. `GET /api/connections` 返回源状态、覆盖资源、最近同步和备注。
+
+为什么不做 Python 动态 import：Waterline 是单 Go 二进制，静态注册换来更小的打包、审计和供应链面。Keep 的 `BaseProvider` 与 AlertDto / incident / webhook 耦合很深，直接搬会污染容量领域模型；我们只借 provider 元数据、schema、scope、health、registry 这些工程形式。
 
 ## Prometheus / VictoriaMetrics
 
@@ -60,11 +102,12 @@ GET /api/v1/query_range?query=...&start=...&end=...&step=1h
 
 当前实现：
 
-- 每个资源可在 `capacity.yaml` 中声明 `window` 和 `step`，缺省 30 天 / 1 小时。
+- 每个资源可在资源表单中声明 `window` 和 `step`，缺省 30 天 / 1 小时。
 - 按 UTC 天分桶，计算每日 P95 和 Max。
 - `samples / expected` 作为数据质量；缺失样本不写成 0。
-- 一个 Provider 可配置多个 Prometheus / VictoriaMetrics source，资源通过 `source` 字段选择。
+- 一个 Provider 可配置多个 Prometheus / VictoriaMetrics source，资源通过 `sourceId` 选择。
 - Basic Auth 可选，凭据只从环境变量读取；超时默认 12 秒。
+- 连接器专属参数保存在 `options` JSON 中，新增字段不需要改表。
 
 ### 一个真实的坑：窗口必须对齐 step
 
@@ -76,9 +119,10 @@ Prometheus 的 range query 在 `start + n*step` 处求值，并带 5 分钟 look
 
 | 数据源 | 提供 | 协议/方式 | 状态 |
 |---|---|---|---|
+| SQLite 资源目录 | 资源、归属、阈值、查询绑定 | 内置 | 已接入 |
 | Prometheus / VictoriaMetrics | 指标 | `/api/v1/query_range` | 已接入 |
-| Kubernetes API / kube-state-metrics | 资源目录 + 指标 | API / PromQL | 下一步 |
-| CMDB（蓝鲸 CMDB / NetBox / 自研） | 归属 + 负责人 | REST / CSV | 下一步 |
+| Kubernetes API / kube-state-metrics | 资源目录 + 指标 | API / PromQL | 规划 |
+| CMDB（蓝鲸 CMDB / NetBox / 自研） | 归属 + 负责人 | REST / CSV | 规划 |
 | 云监控（CloudWatch / Azure Monitor / GCP） | 指标 | 各家 API | 规划 |
 | MySQL / Redis / Ceph exporter | 指标 | Prometheus 协议 | 规划；优先复用现有 exporter |
 | 存储管理 API | 池容量、配额 | 厂商 API | 规划 |
@@ -98,8 +142,8 @@ Gengfu 是 KeepHQ 的二开，二者共享一套很成熟的连接器范式。�
 | 数据形态 | 离散事件流 | 周期数值快照 |
 | 触发方式 | 推送 webhook 或定时拉取 | 定时查询时间窗 |
 | 归一化目标 | `AlertDto` | `Resource + Point + Evidence` |
-| 去重 | fingerprint + 部分/完全去重 | 按 `(resource, date)` 幂等 upsert |
-| 富化 | mapping rule 补业务属性 | CMDB/labels 补归属，证据随结论走 |
+| 去重 | fingerprint + 部分/完全去重 | 按 `(resource, date)` 幂等 upsert（规划） |
+| 富化 | mapping rule 补业务属性 | SQLite/CMDB/labels 补归属，证据随结论走 |
 | 工作流 | incident、指派、协作 | 容量评审、审批、执行、复核 |
 | 失败模式 | 漏告警、重复告警、风暴 | 缺样本、口径错误、预测失真 |
 
@@ -124,9 +168,9 @@ Waterline 的 `Connector` 更窄：只做 `Health` 和 `QueryRange` 两件事。
 
 一句话：**Gengfu 把“发生了什么”接进来，Waterline 把“还剩多少、什么时候用完、该不该批”算出来。** 两者可以共享连接器工程经验，但不共享领域模型。
 
-## 配置驱动（v0.3 已实现）
+## YAML 作为一次性导入
 
-`capacity.yaml` 把资源目录、数据源和查询放在一份文件里：
+v0.3 的 `capacity.yaml` 仍然保留，但 v0.5 的运行期事实源是 SQLite。`-config` 只向空库导入：
 
 ```yaml
 version: 1
@@ -174,6 +218,7 @@ resources:
 - `resources` 是主键；`source` 可以省略，省略时是 inventory-only，水位为 `unknown`。
 - `query` 必须返回一条序列；需要多 Pod/多实例聚合时，在 PromQL 里写 `sum` / `avg` / `max by`。
 - `usernameEnv` / `passwordEnv` 只写变量名；变量缺失时启动直接失败，不静默匿名查询。
-- 未知字段、重复 id、未知 source、非法阈值都会在启动时失败。
+- 未知字段、重复 id、未知 source、非法阈值都会在导入时失败，不会写入半份数据。
+- 导入后，后续修改请走管理台；再次启动不会用 YAML 覆盖数据库。
 
-这样新增资源，或新增同协议的 Prometheus / VictoriaMetrics 数据源，不改领域模型和前端，只改 YAML；新增协议仍需 adapter。
+这样新增资源，或新增同协议的 Prometheus / VictoriaMetrics 数据源，可以在页面完成；新增协议仍需在 `internal/connector` 注册 adapter。

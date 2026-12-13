@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log"
 	"net/http"
@@ -16,53 +17,62 @@ import (
 	"time"
 
 	"waterline/internal/api"
+	"waterline/internal/auth"
 	"waterline/internal/config"
 	"waterline/internal/connector"
-	"waterline/internal/demo"
 	"waterline/internal/live"
-	"waterline/internal/model"
+	"waterline/internal/store"
 	"waterline/web"
 )
 
 func main() {
 	addr := flag.String("addr", ":8787", "listen address")
 	webDir := flag.String("web", "", "serve web UI from this directory instead of the embedded build")
-	configPath := flag.String("config", os.Getenv("WATERLINE_CONFIG"), "path to capacity.yaml; when set, resources and sources come from the file")
-	promURL := flag.String("prometheus", os.Getenv("WATERLINE_PROMETHEUS"), "Prometheus/VictoriaMetrics base URL; ignored when -config is set")
-	promUser := flag.String("prometheus-user", os.Getenv("WATERLINE_PROMETHEUS_USER"), "optional basic-auth username (prefer env)")
-	promPass := flag.String("prometheus-password", os.Getenv("WATERLINE_PROMETHEUS_PASSWORD"), "optional basic-auth password (prefer env)")
-	refresh := flag.Duration("refresh", 30*time.Second, "live source cache TTL")
+	dbPath := flag.String("db", envOr("WATERLINE_DB", "waterline.db"), "SQLite database path (use :memory: for an ephemeral test)")
+	configPath := flag.String("config", os.Getenv("WATERLINE_CONFIG"), "optional capacity.yaml import path; only imported into an empty database")
+	promURL := flag.String("prometheus", os.Getenv("WATERLINE_PROMETHEUS"), "deprecated demo URL; configure data sources in the console instead")
+	_ = flag.String("prometheus-user", os.Getenv("WATERLINE_PROMETHEUS_USER"), "deprecated; use usernameEnv on a managed source")
+	_ = flag.String("prometheus-password", os.Getenv("WATERLINE_PROMETHEUS_PASSWORD"), "deprecated; use passwordEnv on a managed source")
+	refresh := flag.Duration("refresh", 0, "override the cached refresh interval; 0 uses the saved setting")
 	flag.Parse()
 
-	var provider model.Provider = demo.Provider{}
-	switch {
-	case *configPath != "":
-		cfg, err := config.Load(*configPath)
-		if err != nil {
-			log.Fatalf("load capacity config: %v", err)
+	st, err := store.Open(*dbPath)
+	if err != nil {
+		log.Fatalf("open SQLite store: %v", err)
+	}
+	defer st.Close()
+
+	if *configPath != "" {
+		if err := importConfig(st, *configPath); err != nil {
+			log.Fatalf("import capacity config: %v", err)
 		}
-		p, err := live.NewFromConfig(cfg, *refresh)
-		if err != nil {
-			log.Fatalf("build provider from %s: %v", *configPath, err)
+	} else if empty, err := st.Empty(context.Background()); err == nil && empty {
+		// A fresh clone has capacity.example.yaml but no database. Import it so
+		// the first screen is a working catalog rather than an empty shell.
+		if _, statErr := os.Stat("capacity.example.yaml"); statErr == nil {
+			if err := importConfig(st, "capacity.example.yaml"); err != nil {
+				log.Printf("example config import skipped: %v", err)
+			} else {
+				log.Printf("seeded SQLite from capacity.example.yaml")
+			}
 		}
-		provider = p
-		log.Printf("capacity config: %s (%d resources, %d metric sources)", *configPath, len(cfg.Resources), len(cfg.Sources))
-		if *promURL != "" {
-			log.Printf("-prometheus ignored because -config is set")
-		}
-	case *promURL != "":
-		conn := connector.NewPrometheus(connector.PrometheusConfig{
-			URL: *promURL, Username: *promUser, Password: *promPass,
-		})
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := conn.Health(ctx)
-		cancel()
-		if err != nil {
-			log.Printf("prometheus unavailable at %s, falling back to demo data: %v", *promURL, err)
-		} else {
-			provider = live.New(conn, *refresh)
-			log.Printf("metrics source: prometheus %s", *promURL)
-		}
+	}
+	if *promURL != "" {
+		log.Printf("-prometheus is deprecated and ignored; add a Prometheus source in /sources")
+	}
+
+	settings, err := st.GetSettings(context.Background())
+	if err != nil {
+		log.Fatalf("read settings: %v", err)
+	}
+	cacheTTL := time.Duration(settings.RefreshSeconds) * time.Second
+	if *refresh > 0 {
+		cacheTTL = *refresh
+	}
+	registry := connector.DefaultRegistry()
+	provider, err := live.NewFromStore(st, registry, cacheTTL)
+	if err != nil {
+		log.Fatalf("build managed provider: %v", err)
 	}
 
 	var fs http.FileSystem
@@ -72,14 +82,59 @@ func main() {
 		fs = http.FS(web.Dist())
 	}
 
+	authService := auth.New(st, auth.Config{LDAP: auth.LDAPConfigFromEnv()})
+	if setup, _ := authService.SetupRequired(context.Background()); setup {
+		log.Printf("first run: open the web UI to create the initial administrator (LDAP=%v)", authService.LDAPEnabled())
+	}
+	go cleanupSessions(authService)
+
 	mux := http.NewServeMux()
-	api.New(provider).Register(mux)
+	api.NewManaged(provider, st, registry).WithAuth(authService).Register(mux)
 	mux.Handle("/", spaHandler{fs: fs, files: http.FileServer(fs)})
 
-	log.Printf("Waterline %s listening on %s", api.Version, *addr)
+	resourceCount := 0
+	if specs, err := st.ListResourceSpecs(context.Background()); err == nil {
+		resourceCount = len(specs)
+	}
+	log.Printf("Waterline %s listening on %s (SQLite %s, %d resources)", api.Version, *addr, *dbPath, resourceCount)
 	if err := http.ListenAndServe(*addr, logRequests(mux)); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func cleanupSessions(svc *auth.Service) {
+	ctx := context.Background()
+	for {
+		if err := svc.CleanupExpiredSessions(ctx); err != nil {
+			log.Printf("cleanup sessions: %v", err)
+		}
+		time.Sleep(time.Hour)
+	}
+}
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func importConfig(st *store.Store, path string) error {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := st.SeedFromConfig(ctx, cfg); err != nil {
+		if errors.Is(err, store.ErrNotEmpty) {
+			log.Printf("database already has data; -config import skipped")
+			return nil
+		}
+		return err
+	}
+	log.Printf("capacity config: %s (%d resources, %d metric sources)", path, len(cfg.Resources), len(cfg.Sources))
+	return nil
 }
 
 // spaHandler serves static assets and falls back to index.html for client-side
