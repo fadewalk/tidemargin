@@ -1,0 +1,189 @@
+# 数据模型与算法
+
+## 设计原则
+
+1. **资源是一等公民**：先有 resource，再有 metric；不是先有 dashboard。
+2. **组织维度不可缺**：没有 owner 的容量只是数字，不是责任。
+3. **证据随结论走**：每个水位快照都带 query / window / samples。
+4. **缺失不等于 0**：无数据是 `unknown`，不是 `low`，也不是 `high`。
+5. **计算与存储分开**：vCPU 和 TB 不合成一个假指标。
+
+## 实体
+
+### Resource
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 稳定标识，建议 `<domain>:<cluster>:<namespace>` |
+| `name` | 展示名 |
+| `domain` | `k8s` / `vm` / `redis` / `mysql` / `ceph` |
+| `type` | `cluster` / `namespace` / `vm` / `instance` / `pool` |
+| `org` | group / project / env / module |
+| `owner` | 负责人，来自 CMDB 或标签 |
+| `total` | 名义容量（nameplate） |
+| `allocated` | 已分配（requests / quota / 预留） |
+| `used` | P95 使用量 |
+| `unit` | vCPU / GB / TB / IOPS / connections |
+| `waterLevel` | `used / total * 100` |
+| `level` | low / normal / high / unknown |
+| `headroomDays` | 按当前增速距离可用上限的天数 |
+| `growthPerDay` | 日增速（与 unit 一致） |
+| `dataQuality` | good / partial / stale |
+| `threshold` | low / high / targetHeadroomDays |
+| `evidence` | query / window / step / samples / computedAt |
+| `series` | 最近 30 天日聚合 P95 / max |
+| `forecast` | 未来 14 天外推（虚线，不是承诺） |
+| `sourceId` | 该资源的指标来自哪个数据源；合成数据为 `demo` |
+| `sourceKind` | `prometheus` / `synthetic` / `k8s` / `cmdb` … |
+
+### Review
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `R-xxxx` |
+| `status` | draft / pending / approved / rejected / executed |
+| `action` | scale_up / reclaim / migrate / observe |
+| `resourceIds` | 影响的资源 |
+| `impact` | costDelta / riskDelta / leadTime / confidence |
+| `evidence` | 一份或多份 Evidence |
+| `timeline` | 创建、校验、审批、执行的事件流 |
+
+### Evidence
+
+| 字段 | 说明 |
+|---|---|
+| `query` | PromQL 或连接器查询 |
+| `window` | 30d / 14d / 7d |
+| `step` | 1h / 5m |
+| `samples` | 实际样本数 |
+| `expected` | 期望样本数 |
+| `computedAt` | 计算时间 |
+
+### DataSource
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 数据源标识，如 `prometheus-local` |
+| `name` | 展示名 |
+| `kind` | `prometheus` / `synthetic` / `k8s` / `cmdb` |
+| `role` | `metrics` / `inventory` / `ownership` |
+| `url` | 只读地址（凭据不落库、不落仓库） |
+| `status` | `ok` / `degraded` / `down` |
+| `resources` | 覆盖的资源数 |
+| `lastSync` | 最近一次成功查询时间 |
+| `note` | 口径说明或降级原因 |
+
+### Dataset
+
+一次快照的完整输入：
+
+| 字段 | 说明 |
+|---|---|
+| `resources` | 资源列表（已合并指标与目录） |
+| `reviews` | 评审列表 |
+| `report` | 周报 |
+| `sources` | 本次参与的数据源及状态 |
+| `mode` | `demo` / `prometheus+demo` / 未来更多组合 |
+
+`Dataset` 让“数据从哪来”和“怎么算”解耦：同一个水位算法可以跑在合成数据、Prometheus、或未来的多源组合上。
+
+## 多源合并规则
+
+1. **资源目录是主键**：resource id 由目录层决定，指标源不能凭空创建资源。
+2. **指标覆盖**：binding 命中且样本足够时，用真实 P95/Max 覆盖合成 series。
+3. **不静默填充**：binding 失败或样本不足时保留原值，但标注 `sourceId=demo` 和降级原因。
+4. **一个 binding 一条序列**：多序列必须先在 PromQL 聚合，连接器不做隐式求和。
+5. **证据跟随覆盖**：覆盖后的 `evidence.query/window/step/samples/expected` 必须来自真实查询，不能沿用合成值。
+
+## 水位算法
+
+### 1. 日聚合
+
+对每个资源、每个指标，按天取：
+
+- `p95`：用于趋势判断，去掉 5% 尖刺。
+- `p99`：用于识别长尾。
+- `max`：用于识别突发；报告里保留，不参与趋势。
+
+> 为什么不用均值：均值会把夜间低峰和白天高峰抹平，容量评审会系统性低估风险。
+>
+> 为什么不全用 max：单点尖刺会让所有资源都“高水位”，失去区分度。P95 做主判断，max 做风险提示。
+
+### 2. 水位
+
+```text
+waterLevel = used / total * 100
+```
+
+分级：
+
+```text
+low     : waterLevel < lowThreshold      (默认 40)
+normal  : lowThreshold <= waterLevel <= highThreshold (默认 80)
+high    : waterLevel > highThreshold
+unknown : 无有效样本 / total <= 0
+```
+
+### 3. 余量（headroom days）
+
+```text
+usable      = total * safetyMargin        (默认 0.9，即保留 10%)
+headroom    = (usable - used) / growthPerDay
+headroom    = clamp(headroom, 0, 365)
+```
+
+- `growthPerDay` 来自最近 14/30 天 P95 的线性回归斜率。
+- `growthPerDay <= 0.01` 视为平坦，余量记为 365（“> 365 天”）。
+- `used >= usable` 记为 0。
+- 365 不是“无限”，是“一年内不需要动作”。
+
+> 安全余量是策略，不是物理常数。金融核心系统可能保留 30%，互联网业务可能只保留 5%。v0.3 会支持按 resource 覆盖。
+
+### 4. 数据质量
+
+```text
+coverage = samples / expected
+good     : coverage >= 0.95
+partial  : 0.60 <= coverage < 0.95
+stale    : coverage < 0.60
+```
+
+规则：
+
+- `stale` 的资源不参与水位判定，`level = unknown`。
+- `partial` 的资源参与判定，但在 UI 标注“置信度中等”。
+- 任何情况下，缺失样本不得写成 0。
+
+### 5. 可回收
+
+```text
+reclaimable = max(0, allocated - used * 1.3)
+```
+
+只对 `level = low` 的资源计算，保留 30% 峰值缓冲。回收建议必须附“缩容后观察 48 小时”的验证条件。
+
+## Review 生命周期
+
+```text
+draft ──提交──> pending ──批准──> approved ──执行──> executed
+                   │
+                   └──拒绝──> rejected
+```
+
+约束：
+
+- `pending` 必须有至少一份 Evidence。
+- `approved` 必须有 reviewer 和 dueDate。
+- `executed` 必须有执行结果和复核数据。
+- 所有状态变更写入 timeline，不可篡改（v0.3 用 append-only 表）。
+
+## 为什么 Review 是核心
+
+容量管理的失败，通常不是“算错了”，而是：
+
+- 没人知道这个资源归谁。
+- 没人记得当初为什么批了 200 核。
+- 扩容后没人复核，水位继续涨。
+- 审计时拿不出“为什么”的证据。
+
+Review 把这些组织问题变成结构化数据：谁、什么时候、基于什么证据、做了什么决定、结果如何。**这比多一个图表重要。**

@@ -1,0 +1,116 @@
+# Waterline 配置示例（v0.3 schema 草案，当前版本通过 CLI 参数接入数据源）
+#
+# 设计目标：一份 YAML 描述“资源是什么、归谁、容量多大、指标从哪来”。
+# 不把阈值写死在代码里，也不要求用户写 PromQL 之外的东西。
+
+server:
+  addr: ":8787"
+  basePath: "/"
+
+store:
+  driver: sqlite
+  dsn: "./waterline.db"
+
+prometheus:
+  url: "http://victoria-metrics:8481/select/0/prometheus"
+  timeout: 30s
+  # 认证用环境变量，不写进仓库
+  bearerTokenEnv: "WATERLINE_PROM_TOKEN"
+
+schedule:
+  aggregateAt: "02:00"
+  timezone: "Asia/Shanghai"
+  reportAt: "08:00"
+  reportWeekday: "MONDAY"
+
+org:
+  group: "示例集团"
+
+resources:
+  # K8s namespace：按 requests 做分母，按实际用量做分子
+  - id: "k8s:prod-payments:payments-api"
+    name: "payments-api"
+    domain: k8s
+    type: namespace
+    cluster: "prod-payments-k8s"
+    namespace: "payments-api"
+    org:
+      project: "支付"
+      env: "prod"
+      module: "payments-api"
+    owner: "交易平台组"
+    total: 320
+    unit: "vCPU"
+    query: |
+      sum(rate(container_cpu_usage_seconds_total{cluster="prod-payments-k8s",namespace="payments-api"}[5m]))
+      /
+      sum(kube_pod_container_resource_requests{cluster="prod-payments-k8s",namespace="payments-api",resource="cpu"})
+      * 100
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 30
+    safetyMargin: 0.9
+
+  # 物理机 / VM：node_exporter
+  - id: "vm:pay-core-01"
+    name: "vm-pay-core-01"
+    domain: vm
+    type: vm
+    org:
+      project: "支付"
+      env: "prod"
+      module: "pay-core"
+    owner: "基础架构组"
+    total: 64
+    unit: "vCPU"
+    query: |
+      100 - avg(rate(node_cpu_seconds_total{mode="idle",instance="pay-core-01:9100"}[5m])) * 100
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 30
+
+  # Redis：内存水位，按 maxmemory 做分母
+  - id: "redis:payments-cache"
+    name: "redis-payments-cache"
+    domain: redis
+    type: instance
+    org:
+      project: "支付"
+      env: "prod"
+      module: "payments-cache"
+    owner: "缓存平台组"
+    total: 256
+    unit: "GB"
+    query: |
+      redis_memory_used_bytes{instance="redis-payments-cache:9121"}
+      /
+      redis_memory_max_bytes{instance="redis-payments-cache:9121"}
+      * 100
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 21
+
+  # 存储池：Ceph
+  - id: "ceph:prod:rbd"
+    name: "ceph-prod-rbd"
+    domain: ceph
+    type: pool
+    cluster: "ceph-prod"
+    org:
+      project: "数据平台"
+      env: "prod"
+      module: "rbd"
+    owner: "存储平台组"
+    total: 900
+    unit: "TB"
+    query: |
+      ceph_pool_stored_bytes{pool="rbd"} / 1024^4
+      /
+      ceph_pool_max_avail_bytes{pool="rbd"} * 100
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 45

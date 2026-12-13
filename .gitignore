@@ -1,0 +1,19 @@
+# build
+bin/
+web/node_modules/
+web/dist/assets/
+
+# local data
+*.db
+*.db-journal
+*.log
+
+# editor / os
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# env
+.env
+.env.local
