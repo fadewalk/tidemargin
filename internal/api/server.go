@@ -17,7 +17,7 @@ import (
 	"waterline/internal/model"
 )
 
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -184,7 +184,7 @@ func (s *Server) whatIf(w http.ResponseWriter, r *http.Request) {
 	if newTotal > 0 {
 		projectedLevel = newUsed / newTotal * 100
 	}
-	projectedHeadroom := capacity.HeadroomDays(newTotal, newUsed, res.GrowthPerDay)
+	projectedHeadroom := capacity.HeadroomDaysWithMargin(newTotal, newUsed, res.GrowthPerDay, res.SafetyMargin)
 
 	verdict := "仍然紧张，建议继续扩容或迁移"
 	switch {

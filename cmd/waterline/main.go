@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"waterline/internal/api"
+	"waterline/internal/config"
 	"waterline/internal/connector"
 	"waterline/internal/demo"
 	"waterline/internal/live"
@@ -26,14 +27,30 @@ import (
 func main() {
 	addr := flag.String("addr", ":8787", "listen address")
 	webDir := flag.String("web", "", "serve web UI from this directory instead of the embedded build")
-	promURL := flag.String("prometheus", os.Getenv("WATERLINE_PROMETHEUS"), "Prometheus/VictoriaMetrics base URL; empty uses the synthetic dataset")
+	configPath := flag.String("config", os.Getenv("WATERLINE_CONFIG"), "path to capacity.yaml; when set, resources and sources come from the file")
+	promURL := flag.String("prometheus", os.Getenv("WATERLINE_PROMETHEUS"), "Prometheus/VictoriaMetrics base URL; ignored when -config is set")
 	promUser := flag.String("prometheus-user", os.Getenv("WATERLINE_PROMETHEUS_USER"), "optional basic-auth username (prefer env)")
 	promPass := flag.String("prometheus-password", os.Getenv("WATERLINE_PROMETHEUS_PASSWORD"), "optional basic-auth password (prefer env)")
 	refresh := flag.Duration("refresh", 30*time.Second, "live source cache TTL")
 	flag.Parse()
 
 	var provider model.Provider = demo.Provider{}
-	if *promURL != "" {
+	switch {
+	case *configPath != "":
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			log.Fatalf("load capacity config: %v", err)
+		}
+		p, err := live.NewFromConfig(cfg, *refresh)
+		if err != nil {
+			log.Fatalf("build provider from %s: %v", *configPath, err)
+		}
+		provider = p
+		log.Printf("capacity config: %s (%d resources, %d metric sources)", *configPath, len(cfg.Resources), len(cfg.Sources))
+		if *promURL != "" {
+			log.Printf("-prometheus ignored because -config is set")
+		}
+	case *promURL != "":
 		conn := connector.NewPrometheus(connector.PrometheusConfig{
 			URL: *promURL, Username: *promUser, Password: *promPass,
 		})

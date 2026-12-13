@@ -1249,6 +1249,9 @@ select {
 .quality-stale {
   color: var(--red);
 }
+.quality-unknown {
+  color: var(--muted-2);
+}
 
 .avatar {
   width: 22px;

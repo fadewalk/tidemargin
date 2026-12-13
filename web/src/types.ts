@@ -44,7 +44,8 @@ export interface Resource {
   level: Level;
   headroomDays: number;
   growthPerDay: number;
-  dataQuality: "good" | "partial" | "stale";
+  safetyMargin: number;
+  dataQuality: "good" | "partial" | "stale" | "unknown";
   updatedAt: string;
   sourceId: string;
   sourceKind: string;

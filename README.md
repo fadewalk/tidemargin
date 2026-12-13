@@ -62,16 +62,23 @@ make build
 # open http://localhost:8787
 ```
 
-默认使用合成数据，零外部依赖。接本地 Prometheus / VictoriaMetrics：
+默认使用合成数据，零外部依赖。配置模式（推荐）：
 
 ```bash
-./bin/waterline \
-  -addr :8787 \
-  -prometheus http://127.0.0.1:9090 \
-  -refresh 30s
+cp capacity.example.yaml capacity.yaml
+# 编辑 sources[].url 和 resources[].query，指向你的数据源
+./bin/waterline -addr :8787 -config capacity.yaml -refresh 30s
 ```
 
-启动时会做健康检查；连接失败会回退到合成数据，并在顶栏和“数据源”页标注，不会静默伪装成真实数据。
+配置模式不会回退到合成数据：YAML 写错、凭据环境变量缺失或查询失败都会显式报错/把资源标为 `unknown`。
+
+快速看真实指标（合成资源目录 + 单 Prometheus overlay）：
+
+```bash
+./bin/waterline -addr :8787 -prometheus http://127.0.0.1:9090 -refresh 30s
+```
+
+这个演示模式才会在 Prometheus 健康检查失败时回退到合成数据，并在顶栏和“数据源”页标注。
 
 本地 Prometheus 的 30 天回填：
 
@@ -101,7 +108,8 @@ Prometheus / VictoriaMetrics 只是第一个真实 adapter。容量模型不绑�
 
 | 数据源 | 提供 | 状态 |
 |---|---|---|
-| Prometheus / VictoriaMetrics | 指标 | 已接入 |
+| `capacity.yaml` | 资源目录 + 归属 + 查询绑定 | 已接入 |
+| Prometheus / VictoriaMetrics | 指标 | 已接入（可多源） |
 | K8s API / kube-state-metrics | 资源目录 + 指标 | 下一步 |
 | CMDB（蓝鲸 / NetBox / 自研） | 归属 + 负责人 | 下一步 |
 | 云监控（CloudWatch / Azure / GCP） | 指标 | 规划 |
@@ -110,10 +118,11 @@ Prometheus / VictoriaMetrics 只是第一个真实 adapter。容量模型不绑�
 
 关键设计：
 
+- **资源目录来自 YAML**：新增 namespace/VM/Redis 不需要改 Go 代码。
 - **一个 binding 只解析出一条序列**。聚合写在 PromQL 里，连接器不做隐式求和。
 - **指标源只回答“用了多少”**；总量、分配量、归属来自资源目录。
 - **查询窗口对齐 step**，否则 Prometheus 的 5 分钟 lookback 会让整段查询返回空。
-- **缺样本不等于 0**，数据质量是一等公民。
+- **缺样本不等于 0**，配置模式失败时水位是 `unknown`，不是 0，也不是示例值。
 
 详见 [数据源与连接器](docs/data-sources.md)，包括与 Gengfu / KeepHQ 的 provider 设计对比。
 
@@ -126,19 +135,20 @@ Waterline 可以把成本变化作为评审的 `impact.costDelta`，但不做账
 ## 架构
 
 ```text
-Prometheus ──query_range──┐
-                          ├──> Connector ──> Dataset ──> capacity.Evaluate
-Synthetic catalog ────────┘         │                         │
-                                    │                         ├──> Overview
-                                    └── Evidence ─────────────┴──> Report / Review
+capacity.yaml ──resources──┐
+                            ├──> live.Provider ──> Dataset ──> capacity.Evaluate
+Prometheus / VictoriaMetrics ─┘         │                         │
+  (one or more sources)                 │                         ├──> Overview
+                                        └── Evidence ─────────────┴──> Report / Review
 ```
 
 ```text
 cmd/waterline/        入口，HTTP 服务与 SPA fallback
 internal/model/       领域模型：Resource / Review / Evidence / DataSource / Dataset
 internal/capacity/    水位、余量、数据质量算法
+internal/config/      capacity.yaml 解析、默认值与校验
 internal/connector/   Connector 契约 + Prometheus/VictoriaMetrics adapter
-internal/live/        binding 目录 + 实时快照 overlay
+internal/live/        多数据源 Provider、binding、快照与失败降级
 internal/demo/        合成数据 Provider，兼作 fallback
 internal/api/         HTTP API
 web/                  Vite + React + TypeScript + ECharts
@@ -166,8 +176,8 @@ deploy/prometheus/    本地 Prometheus 配置与 30 天回填脚本
 ## 路线图
 
 - **M0（已完成）**：可运行的 demo，7 个页面，合成数据，单二进制。
-- **M1（v0.2，进行中）**：Prometheus/VictoriaMetrics 连接器、数据源页、30 天回填、深浅主题已完成；`capacity.yaml`、SQLite、K8s/CMDB adapter、周报导出待完成。
-- **M2（v0.3）**：更多 adapter、what-if 沙盘、RBAC、审批流、Helm。
+- **M1（v0.3，进行中）**：Prometheus/VictoriaMetrics 连接器、数据源页、30 天回填、深浅主题、`capacity.yaml` 多源配置已完成；SQLite、K8s/CMDB adapter、周报导出待完成。
+- **M2（v0.4）**：更多 adapter、what-if 沙盘、RBAC、审批流、Helm。
 - **M3（可选）**：Connector 插件 API、多租户、容量预算。
 
 详见 [docs/roadmap.md](docs/roadmap.md)。

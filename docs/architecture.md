@@ -1,6 +1,6 @@
 # 架构与集成
 
-## 当前版本（v0.2）
+## 当前版本（v0.3）
 
 目标：验证“容量评审”形态，同时证明它可以接真实指标，而不是只跑合成数据。
 
@@ -8,8 +8,9 @@
 cmd/waterline
   ├── internal/model        Resource / Review / Evidence / DataSource / Dataset
   ├── internal/capacity     水位、余量、数据质量、可回收
+  ├── internal/config       capacity.yaml 解析、默认值与校验
   ├── internal/connector    Connector 契约 + Prometheus/VictoriaMetrics adapter
-  ├── internal/live         binding 目录 + 30 天实时快照 overlay
+  ├── internal/live         多数据源 Provider、binding、快照与失败降级
   ├── internal/demo         合成数据 Provider，兼作 fallback
   ├── internal/api          HTTP API（net/http，无框架）
   └── web                   React + Vite + TS + ECharts
@@ -19,20 +20,21 @@ cmd/waterline
 特点：
 
 - 单二进制，前端内嵌，刷新任意路由不 404。
-- 指标源可插拔；Prometheus/VictoriaMetrics 是第一个真实 adapter。
-- 未绑定指标的资源保留合成值，并在 `sourceId` / `sourceKind` 上标注来源。
-- 连接器失败回退到合成数据，`/api/health` 和 `/api/sources` 会显示状态。
+- `capacity.yaml` 声明资源、总量、阈值、归属、数据源和查询；新增资源不改 Go 代码。
+- 一个 Provider 可同时接入多个 Prometheus / VictoriaMetrics 源，资源按 `source` 绑定。
+- 配置模式查询失败时资源变为 `unknown`，不伪造水位；demo 模式才保留合成值并标注 `sourceId=demo`。
+- `/api/health` 和 `/api/sources` 显示每个源的覆盖资源、同步时间和 `ok/degraded/error`。
 - 只读 API；demo 阶段无鉴权。
 - 深浅双主题；默认深色，可用 `?theme=light` 或顶栏按钮切换。
 
 ### 数据流
 
 ```text
-Prometheus ──query_range──┐
-                          ├──> Connector ──> Dataset ──> capacity.Evaluate
-Synthetic catalog ────────┘         │                         │
-                                    │                         ├──> Overview
-                                    └── Evidence ─────────────┴──> Report / Review
+capacity.yaml ──resources──┐
+                            ├──> live.Provider ──> Dataset ──> capacity.Evaluate
+Prometheus / VictoriaMetrics ─┘         │                         │
+  (one or more sources)                 │                         ├──> Overview
+                                        └── Evidence ─────────────┴──> Report / Review
 ```
 
 关键点：**资源目录和指标是两条线**。Prometheus 只回答“用了多少”，总量、分配量、归属来自资源目录；两者通过 resource id 绑定。
@@ -57,22 +59,20 @@ Synthetic catalog ────────┘         │                       
 ### 启动
 
 ```bash
-# 只用合成数据
-./bin/waterline -addr :8787
+# 配置模式（推荐）：资源、数据源、查询都来自 YAML
+./bin/waterline -addr :8787 -config capacity.yaml -refresh 30s
 
-# 接本地 Prometheus / VictoriaMetrics
-./bin/waterline \
-  -addr :8787 \
-  -prometheus http://127.0.0.1:9090 \
-  -refresh 30s
+# 演示模式：合成资源目录 + 单个 Prometheus overlay
+./bin/waterline -addr :8787 -prometheus http://127.0.0.1:9090
 
-# 可选 Basic Auth
+# 演示模式可选 Basic Auth
 ./bin/waterline -prometheus https://prom.example.com \
   -prometheus-user readonly \
   -prometheus-password "$PROM_PASSWORD"
 ```
 
-启动时会做一次 `Health` 检查；失败则回退到合成数据，不阻塞页面。
+配置模式不会回退到合成数据：YAML 写错、环境变量缺失或查询失败都会显式报错/标红。
+演示模式才会在 Prometheus 健康检查失败时回退到 demo 数据，方便先看界面。
 
 ### 构建
 
@@ -99,15 +99,16 @@ type Connector interface {
 - 结果按 UTC 天聚合 P95/Max，并记录 `samples / expected` 作为数据质量。
 - 详见 [数据源与连接器](data-sources.md)。
 
-## v0.3（下一步）
+## v0.4（下一步）
 
-### 配置驱动
+### 配置驱动（v0.3 已完成）
 
-把 `internal/live/catalog.go` 的硬编码 binding 抽成 `capacity.yaml`：
+`capacity.yaml` 已替代硬编码 binding：
 
-- `sources`：数据源 id、kind、URL、认证引用。
-- `bindings`：resource → source + query + window + step + unit。
-- `resources`：总量、分配量、归属、阈值、安全余量。
+- `sources`：数据源 id、name、kind、URL、超时、认证环境变量名。
+- `resources`：总量、分配量、归属、阈值、安全余量，以及可选的 `source + query + window + step`。
+- 只有清单、没有 `source` 的资源是合法的 inventory-only 资源，水位为 `unknown`。
+- 配置加载使用 `KnownFields(true)`，拼错字段会直接失败，不会静默落默认值。
 
 ### 存储
 
@@ -151,7 +152,7 @@ SQLite 起步，表：
 - **不存凭据**：连接器用环境变量、CLI 参数或 Secret，不写入仓库。
 - **最小权限**：Prometheus 只读账号；K8s 只读 ClusterRole。
 - **审计**：Review 状态变更 append-only。
-- **多租户**：v0.3 之前不做，避免过早复杂化。
+- **多租户**：v0.4 之前不做，避免过早复杂化。
 - **CORS**：默认不放开 `*`；需要跨域时显式配置来源。
 
 ## 技术选型理由

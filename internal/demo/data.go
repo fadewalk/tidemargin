@@ -226,6 +226,7 @@ func buildResource(s spec) model.Resource {
 		SourceKind:   "synthetic",
 		WaterLevel:   levelPct,
 		GrowthPerDay: growth,
+		SafetyMargin: 0.9,
 		DataQuality:  quality,
 		Tags:         s.tags,
 		Series:       series,
@@ -248,7 +249,7 @@ func buildResource(s spec) model.Resource {
 		r.Evidence.Samples = 96
 	} else {
 		r.Level = capacity.Classify(levelPct, threshold)
-		r.HeadroomDays = capacity.HeadroomDays(s.total, used, growth)
+		r.HeadroomDays = capacity.HeadroomDaysWithMargin(s.total, used, growth, 0.9)
 		r.UpdatedAt = demoToday.Add(6 * time.Hour).Format(time.RFC3339)
 	}
 	return r

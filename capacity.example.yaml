@@ -1,116 +1,217 @@
-# Waterline 配置示例（v0.3 schema 草案，当前版本通过 CLI 参数接入数据源）
+# Waterline 配置示例（v0.3）
 #
-# 设计目标：一份 YAML 描述“资源是什么、归谁、容量多大、指标从哪来”。
-# 不把阈值写死在代码里，也不要求用户写 PromQL 之外的东西。
+# 一份 YAML 描述：资源是什么、归谁、容量多大、指标从哪来。
+# 启动：waterline -config capacity.example.yaml
+#
+# 资源可以只写清单（不绑定 source），此时水位为 unknown；接入指标后再参与评审。
+# 凭据只写环境变量名，不要把账号、Token 或密码写进仓库。
 
-server:
-  addr: ":8787"
-  basePath: "/"
+version: 1
 
-store:
-  driver: sqlite
-  dsn: "./waterline.db"
+sources:
+  - id: prometheus-local
+    name: 本地 Prometheus
+    kind: prometheus
+    url: http://127.0.0.1:9090
+    timeout: 12s
+    # 需要 Basic Auth 时取消注释，并在环境变量中提供值：
+    # usernameEnv: WATERLINE_PROM_USER
+    # passwordEnv: WATERLINE_PROM_PASSWORD
 
-prometheus:
-  url: "http://victoria-metrics:8481/select/0/prometheus"
-  timeout: 30s
-  # 认证用环境变量，不写进仓库
-  bearerTokenEnv: "WATERLINE_PROM_TOKEN"
-
-schedule:
-  aggregateAt: "02:00"
-  timezone: "Asia/Shanghai"
-  reportAt: "08:00"
-  reportWeekday: "MONDAY"
-
-org:
-  group: "示例集团"
+  # VictoriaMetrics 使用同一个只读查询协议；按需增加第二个 source：
+  # - id: vm-archive
+  #   name: 归档 VictoriaMetrics
+  #   kind: victoriametrics
+  #   url: http://victoria-metrics:8481/select/0/prometheus
+  #   timeout: 20s
 
 resources:
-  # K8s namespace：按 requests 做分母，按实际用量做分子
-  - id: "k8s:prod-payments:payments-api"
-    name: "payments-api"
+  # K8s namespace：total 是 requests 容量，query 返回 0-100 的水位百分比。
+  # 示例查询使用本地 seed 指标；接真实集群时替换为 container_cpu_usage / kube_pod_container_resource_requests。
+  - id: payments-api
+    name: payments-api
     domain: k8s
     type: namespace
-    cluster: "prod-payments-k8s"
-    namespace: "payments-api"
     org:
-      project: "支付"
-      env: "prod"
-      module: "payments-api"
-    owner: "交易平台组"
+      group: 示例集团
+      project: 支付
+      env: prod
+      module: payments-api
+    owner: 交易平台组
     total: 320
-    unit: "vCPU"
+    allocated: 286
+    unit: vCPU
+    tags: [tier-1, k8s]
+    source: prometheus-local
     query: |
-      sum(rate(container_cpu_usage_seconds_total{cluster="prod-payments-k8s",namespace="payments-api"}[5m]))
-      /
-      sum(kube_pod_container_resource_requests{cluster="prod-payments-k8s",namespace="payments-api",resource="cpu"})
-      * 100
+      waterline_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="payments-api"}
+    window: 30d
+    step: 1h
     threshold:
       low: 40
       high: 80
       targetHeadroomDays: 30
-    safetyMargin: 0.9
 
-  # 物理机 / VM：node_exporter
-  - id: "vm:pay-core-01"
-    name: "vm-pay-core-01"
-    domain: vm
-    type: vm
+  - id: risk-scoring
+    name: risk-scoring
+    domain: k8s
+    type: namespace
     org:
-      project: "支付"
-      env: "prod"
-      module: "pay-core"
-    owner: "基础架构组"
-    total: 64
-    unit: "vCPU"
+      group: 示例集团
+      project: 风控
+      env: prod
+      module: risk-scoring
+    owner: 风控平台组
+    total: 240
+    allocated: 202
+    unit: vCPU
+    tags: [tier-1, k8s]
+    source: prometheus-local
     query: |
-      100 - avg(rate(node_cpu_seconds_total{mode="idle",instance="pay-core-01:9100"}[5m])) * 100
+      waterline_k8s_namespace_cpu_ratio{cluster="prod-payments-k8s",namespace="risk-scoring"}
+    window: 30d
+    step: 1h
     threshold:
       low: 40
       high: 80
       targetHeadroomDays: 30
 
-  # Redis：内存水位，按 maxmemory 做分母
-  - id: "redis:payments-cache"
-    name: "redis-payments-cache"
+  - id: data-platform-k8s
+    name: data-platform-k8s
+    domain: k8s
+    type: cluster
+    org:
+      group: 示例集团
+      project: 数据平台
+      env: prod
+      module: data-platform
+    owner: 数据平台组
+    total: 640
+    allocated: 512
+    unit: vCPU
+    tags: [k8s, shared]
+    source: prometheus-local
+    query: |
+      waterline_k8s_cluster_cpu_ratio{cluster="data-platform-k8s"}
+    window: 30d
+    step: 1h
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 30
+
+  # 物理机 / VM：node_exporter 的 CPU 使用率。
+  - id: vm-pay-core-01
+    name: vm-pay-core-01
+    domain: vm
+    type: virtual-machine
+    org:
+      group: 示例集团
+      project: 支付
+      env: prod
+      module: pay-core
+    owner: 基础架构组
+    total: 64
+    allocated: 64
+    unit: vCPU
+    tags: [tier-1, vm]
+    source: prometheus-local
+    query: |
+      waterline_vm_cpu_ratio{instance="vm-pay-core-01"}
+    window: 30d
+    step: 1h
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 30
+
+  # Redis：内存水位，total 按 maxmemory 填写。
+  - id: redis-payments-cache
+    name: redis-payments-cache
     domain: redis
     type: instance
     org:
-      project: "支付"
-      env: "prod"
-      module: "payments-cache"
-    owner: "缓存平台组"
+      group: 示例集团
+      project: 支付
+      env: prod
+      module: payments-cache
+    owner: 缓存平台组
     total: 256
-    unit: "GB"
+    allocated: 256
+    unit: GB
+    tags: [tier-1, redis]
+    source: prometheus-local
     query: |
-      redis_memory_used_bytes{instance="redis-payments-cache:9121"}
-      /
-      redis_memory_max_bytes{instance="redis-payments-cache:9121"}
-      * 100
+      waterline_redis_memory_ratio{instance="redis-payments-cache"}
+    window: 30d
+    step: 1h
     threshold:
       low: 40
       high: 80
       targetHeadroomDays: 21
 
-  # 存储池：Ceph
-  - id: "ceph:prod:rbd"
-    name: "ceph-prod-rbd"
-    domain: ceph
-    type: pool
-    cluster: "ceph-prod"
+  # MySQL：磁盘水位。
+  - id: mysql-payments-core
+    name: mysql-payments-core
+    domain: mysql
+    type: cluster
     org:
-      project: "数据平台"
-      env: "prod"
-      module: "rbd"
-    owner: "存储平台组"
-    total: 900
-    unit: "TB"
+      group: 示例集团
+      project: 支付
+      env: prod
+      module: payments-core
+    owner: 数据库组
+    total: 8000
+    allocated: 6800
+    unit: GB
+    tags: [tier-1, mysql]
+    source: prometheus-local
     query: |
-      ceph_pool_stored_bytes{pool="rbd"} / 1024^4
-      /
-      ceph_pool_max_avail_bytes{pool="rbd"} * 100
+      waterline_mysql_disk_ratio{cluster="mysql-payments-core"}
+    window: 30d
+    step: 1h
     threshold:
       low: 40
       high: 80
       targetHeadroomDays: 45
+
+  # Ceph pool：已用容量 / 可用容量。
+  - id: ceph-prod-cephfs
+    name: ceph-prod-cephfs
+    domain: ceph
+    type: pool
+    org:
+      group: 示例集团
+      project: 数据平台
+      env: prod
+      module: cephfs
+    owner: 存储平台组
+    total: 900
+    allocated: 740
+    unit: TB
+    tags: [storage, ceph]
+    source: prometheus-local
+    query: |
+      waterline_ceph_pool_ratio{cluster="ceph-prod",pool="cephfs"}
+    window: 30d
+    step: 1h
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 45
+
+  # 只有清单、没有指标：用于演示 CMDB/手工台账接入，水位保持 unknown。
+  - id: legacy-report-vm
+    name: legacy-report-vm
+    domain: vm
+    type: virtual-machine
+    org:
+      group: 示例集团
+      project: 报表
+      env: prod
+      module: legacy-report
+    owner: 数据治理组
+    total: 32
+    allocated: 24
+    unit: vCPU
+    tags: [inventory-only, vm]

@@ -11,7 +11,7 @@ RUN npm run build
 # ---- go ----
 FROM golang:1.22-alpine AS build
 WORKDIR /app
-COPY go.mod ./
+COPY go.mod go.sum ./
 COPY cmd ./cmd
 COPY internal ./internal
 COPY web ./web

@@ -86,7 +86,7 @@ export function Layout() {
         </nav>
 
         <div className="sidebar-foot">
-          <div>v0.2 · multi-source</div>
+          <div>v0.3 · config-driven</div>
           <div>跨域容量水位与评审</div>
         </div>
       </aside>

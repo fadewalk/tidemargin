@@ -1,42 +1,193 @@
-// Package live overlays real metrics onto the demo inventory. It is a bridge,
-// not the final architecture: inventory should eventually come from a CMDB,
-// but keeping the resource catalog explicit makes the connector testable.
+// Package live overlays measured metrics onto a resource catalog. The catalog
+// can come from the built-in demo or from capacity.yaml; the evaluation model
+// is identical. This is the seam where a new data source becomes useful without
+// changing the API or the UI.
 package live
 
 import (
 	"context"
+	"fmt"
 	"math"
+	"os"
 	"sync"
 	"time"
 
 	"waterline/internal/capacity"
+	"waterline/internal/config"
 	"waterline/internal/connector"
 	"waterline/internal/demo"
 	"waterline/internal/model"
 )
 
+const (
+	defaultWindow = 30 * 24 * time.Hour
+	defaultStep   = time.Hour
+)
+
+// Source is one configured metrics system plus the resources it feeds.
+type Source struct {
+	ID       string
+	Name     string
+	Kind     string
+	Conn     connector.Connector
+	Bindings []Binding
+}
+
 // Provider collects one consistent snapshot and caches it briefly. A page
-// render must not trigger 14 independent Prometheus queries with different
-// evaluation times.
+// render must not trigger N independent queries with different evaluation
+// times.
 type Provider struct {
-	conn    connector.Connector
-	refresh time.Duration
-	base    []model.Resource
-	reviews []model.Review
+	sources       []Source
+	refresh       time.Duration
+	base          []model.Resource
+	reviews       []model.Review
+	demoInventory bool
 
 	mu       sync.Mutex
 	cached   *model.Dataset
 	cachedAt time.Time
 }
 
+// New preserves the original single-Prometheus entry point. It keeps the demo
+// resources and reviews, so the UI has something to show for unbound resources.
 func New(conn connector.Connector, refresh time.Duration) *Provider {
+	bindings := make([]Binding, 0, len(Bindings))
+	for _, b := range Bindings {
+		bindings = append(bindings, Binding{ResourceID: b.ResourceID, Query: b.Query})
+	}
+	return NewWithSources(demo.Resources(), demo.Reviews(), []Source{{
+		ID: conn.ID(), Name: "Prometheus / VictoriaMetrics", Kind: conn.Kind(),
+		Conn: conn, Bindings: bindings,
+	}}, refresh, true)
+}
+
+// NewWithSources builds a provider from an explicit catalog. It is exported so
+// tests and future CMDB adapters can supply inventory without YAML.
+func NewWithSources(base []model.Resource, reviews []model.Review, sources []Source, refresh time.Duration, demoInventory bool) *Provider {
 	if refresh <= 0 {
 		refresh = 30 * time.Second
 	}
-	return &Provider{
-		conn: conn, refresh: refresh,
-		base: demo.Resources(), reviews: demo.Reviews(),
+	clean := make([]Source, 0, len(sources))
+	for _, s := range sources {
+		if s.Conn == nil {
+			continue
+		}
+		if s.Name == "" {
+			s.Name = s.ID
+		}
+		if s.Kind == "" {
+			s.Kind = s.Conn.Kind()
+		}
+		bindings := make([]Binding, 0, len(s.Bindings))
+		for _, b := range s.Bindings {
+			if b.Window <= 0 {
+				b.Window = defaultWindow
+			}
+			if b.Step <= 0 {
+				b.Step = defaultStep
+			}
+			bindings = append(bindings, b)
+		}
+		s.Bindings = bindings
+		clean = append(clean, s)
 	}
+	return &Provider{
+		sources: clean, refresh: refresh,
+		base: cloneResources(base), reviews: append([]model.Review(nil), reviews...),
+		demoInventory: demoInventory,
+	}
+}
+
+// NewFromConfig turns capacity.yaml into a provider. It creates one read-only
+// connector per configured source; credentials are resolved from environment
+// variables, never from the YAML file itself.
+func NewFromConfig(cfg *config.Config, refresh time.Duration) (*Provider, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("nil config")
+	}
+	sourceByID := make(map[string]Source, len(cfg.Sources))
+	for _, cs := range cfg.Sources {
+		user, err := envValue(cs.UsernameEnv)
+		if err != nil {
+			return nil, fmt.Errorf("source %s: %w", cs.ID, err)
+		}
+		pass, err := envValue(cs.PasswordEnv)
+		if err != nil {
+			return nil, fmt.Errorf("source %s: %w", cs.ID, err)
+		}
+		timeout, err := cs.TimeoutDuration()
+		if err != nil {
+			return nil, fmt.Errorf("source %s: %w", cs.ID, err)
+		}
+		conn := connector.NewPrometheus(connector.PrometheusConfig{
+			ID: cs.ID, URL: cs.URL, Username: user, Password: pass, Timeout: timeout,
+		})
+		sourceByID[cs.ID] = Source{ID: cs.ID, Name: cs.Name, Kind: cs.Kind, Conn: conn}
+	}
+
+	base := make([]model.Resource, 0, len(cfg.Resources))
+	for _, cr := range cfg.Resources {
+		r := model.Resource{
+			ID: cr.ID, Name: cr.Name, Domain: model.Domain(cr.Domain), Type: cr.Type,
+			Org: model.Org{
+				Group: cr.Org.Group, Project: cr.Org.Project, Env: cr.Org.Env, Module: cr.Org.Module,
+			},
+			Owner: cr.Owner, Total: cr.Total, Allocated: cr.Allocated, Unit: cr.Unit,
+			SafetyMargin: cr.SafetyMargin,
+			Threshold: model.Threshold{
+				Low: cr.Threshold.Low, High: cr.Threshold.High,
+				TargetHeadroomDays: cr.Threshold.TargetHeadroomDays,
+			},
+			Tags: append([]string(nil), cr.Tags...),
+		}
+		if cr.Source == "" {
+			r.SourceID = "config"
+			r.SourceKind = "inventory"
+			r.Level = model.LevelUnknown
+			r.DataQuality = "unknown"
+			r.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			base = append(base, r)
+			continue
+		}
+		src, ok := sourceByID[cr.Source]
+		if !ok {
+			return nil, fmt.Errorf("resource %s: unknown source %q", cr.ID, cr.Source)
+		}
+		window, err := config.ParseWindow(cr.Window)
+		if err != nil {
+			return nil, fmt.Errorf("resource %s: window: %w", cr.ID, err)
+		}
+		step, err := config.ParseWindow(cr.Step)
+		if err != nil {
+			return nil, fmt.Errorf("resource %s: step: %w", cr.ID, err)
+		}
+		r.SourceID = src.ID
+		r.SourceKind = src.Kind
+		r.Level = model.LevelUnknown
+		r.DataQuality = "unknown"
+		base = append(base, r)
+		src.Bindings = append(src.Bindings, Binding{
+			ResourceID: cr.ID, Query: cr.Query, Window: window, Step: step,
+		})
+		sourceByID[cr.Source] = src
+	}
+
+	sources := make([]Source, 0, len(cfg.Sources))
+	for _, cs := range cfg.Sources {
+		sources = append(sources, sourceByID[cs.ID])
+	}
+	return NewWithSources(base, nil, sources, refresh, false), nil
+}
+
+func envValue(name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	v, ok := os.LookupEnv(name)
+	if !ok || v == "" {
+		return "", fmt.Errorf("environment variable %s is not set", name)
+	}
+	return v, nil
 }
 
 func (p *Provider) Snapshot(ctx context.Context) model.Dataset {
@@ -55,77 +206,150 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 
-	resources := make([]model.Resource, len(p.base))
-	copy(resources, p.base)
+	resources := cloneResources(p.base)
 	byID := make(map[string]int, len(resources))
 	for i, r := range resources {
 		byID[r.ID] = i
 	}
 
 	now := time.Now().UTC()
-	start := now.AddDate(0, 0, -30)
 	liveCount := 0
-	var lastErr error
-	for _, b := range Bindings {
-		i, ok := byID[b.ResourceID]
-		if !ok {
-			continue
+	totalBindings := 0
+	for _, src := range p.sources {
+		totalBindings += len(src.Bindings)
+	}
+	sources := make([]model.DataSource, 0, len(p.sources)+2)
+	for _, src := range p.sources {
+		ds := model.DataSource{
+			ID: src.ID, Name: src.Name, Kind: src.Kind, Role: "metrics",
+			Status: "ok", Resources: 0, LastSync: now.Format(time.RFC3339),
 		}
-		res, err := p.conn.QueryRange(ctx, connector.RangeQuery{
-			Query: b.Query, Start: start, End: now, Step: time.Hour,
-		})
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		resources[i] = apply(resources[i], res, p.conn.ID(), p.conn.Kind())
-		if len(res.Points) > 0 {
+		var okCount, failCount int
+		var firstErr error
+		for _, b := range src.Bindings {
+			i, ok := byID[b.ResourceID]
+			if !ok {
+				continue
+			}
+			window := b.Window
+			if window <= 0 {
+				window = defaultWindow
+			}
+			step := b.Step
+			if step <= 0 {
+				step = defaultStep
+			}
+			res, err := src.Conn.QueryRange(ctx, connector.RangeQuery{
+				Query: b.Query, Start: now.Add(-window), End: now, Step: step,
+			})
+			if err != nil {
+				failCount++
+				if firstErr == nil {
+					firstErr = err
+				}
+				// A config-backed resource has no synthetic fallback: showing a
+				// made-up water level after a failed query would be worse than
+				// showing "unknown".
+				if !p.demoInventory {
+					resources[i] = applyError(resources[i], src.ID, src.Kind, b, now)
+				}
+				continue
+			}
+			if len(res.Points) == 0 {
+				failCount++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("%s returned no samples", b.ResourceID)
+				}
+				if !p.demoInventory {
+					resources[i] = applyError(resources[i], src.ID, src.Kind, b, now)
+				}
+				continue
+			}
+			okCount++
 			liveCount++
+			resources[i] = apply(resources[i], res, src.ID, src.Kind, b)
 		}
+		ds.Resources = okCount
+		switch {
+		case okCount == 0 && failCount > 0:
+			ds.Status = "error"
+			ds.Note = "all queries failed: " + firstErr.Error()
+		case failCount > 0:
+			ds.Status = "degraded"
+			ds.Note = fmt.Sprintf("%d/%d queries failed: %v", failCount, okCount+failCount, firstErr)
+		case len(src.Bindings) == 0:
+			ds.Note = "configured but no resources bind to this source"
+		default:
+			ds.Note = "read-only range queries; daily P95/Max with evidence coverage"
+		}
+		sources = append(sources, ds)
 	}
 
-	status := "ok"
-	note := "只读查询 30 天、1h 步长的指标，按天聚合 P95/Max。"
-	if lastErr != nil {
-		status = "degraded"
-		note = "部分查询失败，未成功的资源保留示例值：" + lastErr.Error()
-	}
-
-	sources := []model.DataSource{
-		{
-			ID: p.conn.ID(), Name: "Prometheus / VictoriaMetrics", Kind: p.conn.Kind(), Role: "metrics",
-			Status: status, Resources: liveCount,
-			LastSync: now.Format(time.RFC3339), Note: note,
-		},
-		{
+	if p.demoInventory {
+		sources = append(sources, model.DataSource{
 			ID: "demo", Name: "示例资源目录", Kind: "synthetic", Role: "inventory",
 			Status: "ok", Resources: len(resources) - liveCount,
 			LastSync: now.Format(time.RFC3339),
 			Note:     "未绑定指标的资源保留合成值，用于展示跨域模型；页面会标注数据来源。",
-		},
+		})
+	} else if n := inventoryCount(resources); n > 0 {
+		sources = append(sources, model.DataSource{
+			ID: "config", Name: "capacity.yaml 资源目录", Kind: "config", Role: "inventory",
+			Status: "ok", Resources: n, LastSync: now.Format(time.RFC3339),
+			Note: "清单与归属来自配置文件；未绑定指标的资源水位为 unknown。",
+		})
 	}
 
-	mode := "prometheus+demo"
-	if liveCount == 0 {
-		mode = "prometheus-degraded"
+	mode := "config"
+	if p.demoInventory {
+		mode = "prometheus+demo"
+		if liveCount == 0 {
+			mode = "prometheus-degraded"
+		}
+	} else if totalBindings > 0 {
+		mode = "config+metrics"
+		if liveCount == 0 {
+			mode = "config-degraded"
+		}
 	}
 
 	return model.Dataset{
 		Resources: resources,
-		Reviews:   p.reviews,
+		Reviews:   append([]model.Review(nil), p.reviews...),
 		Report:    demo.ReportFor(resources, p.reviews),
 		Sources:   sources,
 		Mode:      mode,
 	}
 }
 
-func apply(r model.Resource, res connector.RangeResult, sourceID, kind string) model.Resource {
+func inventoryCount(resources []model.Resource) int {
+	n := 0
+	for _, r := range resources {
+		if r.SourceKind == "inventory" || r.SourceID == "" || r.SourceID == "config" {
+			n++
+		}
+	}
+	return n
+}
+
+func cloneResources(in []model.Resource) []model.Resource {
+	out := make([]model.Resource, len(in))
+	copy(out, in)
+	for i := range out {
+		out[i].Tags = append([]string(nil), in[i].Tags...)
+		out[i].Series = append([]model.Point(nil), in[i].Series...)
+		out[i].Forecast = append([]model.Point(nil), in[i].Forecast...)
+	}
+	return out
+}
+
+func apply(r model.Resource, res connector.RangeResult, sourceID, kind string, b Binding) model.Resource {
 	r.SourceID = sourceID
 	r.SourceKind = kind
 	r.Evidence = model.Evidence{
-		Query:      queryFor(r, sourceID),
-		Window:     "30d",
-		Step:       "1h",
+		Query:      b.Query,
+		Window:     durationLabel(b.Window, "30d"),
+		Step:       durationLabel(b.Step, "1h"),
 		ComputedAt: res.ComputedAt.Format(time.RFC3339),
 		Samples:    res.Samples,
 		Expected:   res.Expected,
@@ -151,12 +375,48 @@ func apply(r model.Resource, res connector.RangeResult, sourceID, kind string) m
 	r.GrowthPerDay = math.Round(r.Total*slope/100*10) / 10
 	r.Forecast = forecast(res.Points, slope)
 	r.Level = capacity.Classify(r.WaterLevel, r.Threshold)
-	r.HeadroomDays = capacity.HeadroomDays(r.Total, r.Used, r.GrowthPerDay)
+	r.HeadroomDays = capacity.HeadroomDaysWithMargin(r.Total, r.Used, r.GrowthPerDay, r.SafetyMargin)
 	if r.DataQuality == "stale" {
 		r.Level = model.LevelUnknown
 		r.HeadroomDays = 0
 	}
 	return r
+}
+
+func applyError(r model.Resource, sourceID, kind string, b Binding, at time.Time) model.Resource {
+	r.SourceID = sourceID
+	r.SourceKind = kind
+	r.Level = model.LevelUnknown
+	r.DataQuality = "stale"
+	r.WaterLevel = 0
+	r.Used = 0
+	r.HeadroomDays = 0
+	r.GrowthPerDay = 0
+	r.Series = nil
+	r.Forecast = nil
+	r.UpdatedAt = at.Format(time.RFC3339)
+	r.Evidence = model.Evidence{
+		Query: b.Query, Window: durationLabel(b.Window, "30d"), Step: durationLabel(b.Step, "1h"),
+		ComputedAt: at.Format(time.RFC3339),
+	}
+	// The source status carries the error; evidence keeps the query auditable.
+	return r
+}
+
+func durationLabel(d time.Duration, fallback string) string {
+	if d <= 0 {
+		return fallback
+	}
+	if d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("%dd", int(d/(24*time.Hour)))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	}
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	}
+	return d.String()
 }
 
 // slopePerDay fits a least-squares line to the last n P95 points and returns
@@ -211,13 +471,4 @@ func forecast(points []model.Point, slope float64) []model.Point {
 		})
 	}
 	return out
-}
-
-func queryFor(r model.Resource, sourceID string) string {
-	for _, b := range Bindings {
-		if b.ResourceID == r.ID {
-			return b.Query
-		}
-	}
-	return "catalog:" + sourceID + ":" + r.ID
 }

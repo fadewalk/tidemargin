@@ -78,7 +78,8 @@ type Resource struct {
 	Level        Level     `json:"level"`
 	HeadroomDays int       `json:"headroomDays"`
 	GrowthPerDay float64   `json:"growthPerDay"`
-	DataQuality  string    `json:"dataQuality"` // good | partial | stale
+	SafetyMargin float64   `json:"safetyMargin"` // fraction of nameplate treated as usable; 0 means default
+	DataQuality  string    `json:"dataQuality"`  // good | partial | stale | unknown
 	UpdatedAt    string    `json:"updatedAt"`
 	SourceID     string    `json:"sourceId"`
 	SourceKind   string    `json:"sourceKind"`
@@ -139,17 +140,17 @@ type HeatmapCell struct {
 // number. Compute and storage are reported separately; everything else is a
 // count or a ratio.
 type KPIs struct {
-	Resources          int     `json:"resources"`
-	Domains            int     `json:"domains"`
-	AtRisk             int     `json:"atRisk"`
+	Resources        int     `json:"resources"`
+	Domains          int     `json:"domains"`
+	AtRisk           int     `json:"atRisk"`
 	ReclaimableCount int     `json:"reclaimableCount"`
 	HeadroomP25      int     `json:"headroomP25"`
 	PendingReviews   int     `json:"pendingReviews"`
-	DataQuality        float64 `json:"dataQuality"`
-	CPUTotal           float64 `json:"cpuTotal"`
-	CPUUsed            float64 `json:"cpuUsed"`
-	StorageTotalTB     float64 `json:"storageTotalTb"`
-	StorageUsedTB      float64 `json:"storageUsedTb"`
+	DataQuality      float64 `json:"dataQuality"`
+	CPUTotal         float64 `json:"cpuTotal"`
+	CPUUsed          float64 `json:"cpuUsed"`
+	StorageTotalTB   float64 `json:"storageTotalTb"`
+	StorageUsedTB    float64 `json:"storageUsedTb"`
 }
 
 // Overview is the payload of the landing page.
@@ -186,8 +187,8 @@ type Report struct {
 type DataSource struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	Kind      string `json:"kind"`   // prometheus | cmdb | cloud | database | synthetic
-	Role      string `json:"role"`   // metrics | inventory | ownership
+	Kind      string `json:"kind"` // prometheus | cmdb | cloud | database | synthetic
+	Role      string `json:"role"` // metrics | inventory | ownership
 	URL       string `json:"url,omitempty"`
 	Status    string `json:"status"` // ok | degraded | error
 	Resources int    `json:"resources"`

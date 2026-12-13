@@ -28,13 +28,14 @@
 | `level` | low / normal / high / unknown |
 | `headroomDays` | 按当前增速距离可用上限的天数 |
 | `growthPerDay` | 日增速（与 unit 一致） |
-| `dataQuality` | good / partial / stale |
+| `dataQuality` | good / partial / stale / unknown（未接入指标） |
 | `threshold` | low / high / targetHeadroomDays |
+| `safetyMargin` | 可用容量比例，默认 0.9，可按资源覆盖 |
 | `evidence` | query / window / step / samples / computedAt |
 | `series` | 最近 30 天日聚合 P95 / max |
 | `forecast` | 未来 14 天外推（虚线，不是承诺） |
 | `sourceId` | 该资源的指标来自哪个数据源；合成数据为 `demo` |
-| `sourceKind` | `prometheus` / `synthetic` / `k8s` / `cmdb` … |
+| `sourceKind` | `prometheus` / `victoriametrics` / `synthetic` / `inventory` / `k8s` / `cmdb` … |
 
 ### Review
 
@@ -65,10 +66,10 @@
 |---|---|
 | `id` | 数据源标识，如 `prometheus-local` |
 | `name` | 展示名 |
-| `kind` | `prometheus` / `synthetic` / `k8s` / `cmdb` |
+| `kind` | `prometheus` / `victoriametrics` / `synthetic` / `config` / `k8s` / `cmdb` |
 | `role` | `metrics` / `inventory` / `ownership` |
 | `url` | 只读地址（凭据不落库、不落仓库） |
-| `status` | `ok` / `degraded` / `down` |
+| `status` | `ok` / `degraded` / `error` |
 | `resources` | 覆盖的资源数 |
 | `lastSync` | 最近一次成功查询时间 |
 | `note` | 口径说明或降级原因 |
@@ -83,17 +84,18 @@
 | `reviews` | 评审列表 |
 | `report` | 周报 |
 | `sources` | 本次参与的数据源及状态 |
-| `mode` | `demo` / `prometheus+demo` / 未来更多组合 |
+| `mode` | `demo` / `prometheus+demo` / `prometheus-degraded` / `config` / `config+metrics` / `config-degraded` |
 
 `Dataset` 让“数据从哪来”和“怎么算”解耦：同一个水位算法可以跑在合成数据、Prometheus、或未来的多源组合上。
 
 ## 多源合并规则
 
-1. **资源目录是主键**：resource id 由目录层决定，指标源不能凭空创建资源。
-2. **指标覆盖**：binding 命中且样本足够时，用真实 P95/Max 覆盖合成 series。
-3. **不静默填充**：binding 失败或样本不足时保留原值，但标注 `sourceId=demo` 和降级原因。
-4. **一个 binding 一条序列**：多序列必须先在 PromQL 聚合，连接器不做隐式求和。
-5. **证据跟随覆盖**：覆盖后的 `evidence.query/window/step/samples/expected` 必须来自真实查询，不能沿用合成值。
+1. **资源目录是主键**：resource id 由 `capacity.yaml`（或 demo 目录）决定，指标源不能凭空创建资源。
+2. **一个资源一个 metrics binding**：binding 命中且样本足够时，用真实 P95/Max 计算水位。
+3. **配置模式不静默填充**：查询失败或样本不足时，资源变为 `unknown`，`sourceId` 仍是目标数据源；绝不把失败写成 0 或沿用示例值。
+4. **demo 模式保留展示数据**：只有 `-prometheus` 的演示模式会在查询失败时保留合成值，并标注 `sourceId=demo` 与降级原因。
+5. **一个 binding 一条序列**：多序列必须先在 PromQL 聚合，连接器不做隐式求和。
+6. **证据跟随覆盖**：`evidence.query/window/step/samples/expected` 必须来自实际 binding，不能沿用其他资源的查询。
 
 ## 水位算法
 
@@ -137,7 +139,7 @@ headroom    = clamp(headroom, 0, 365)
 - `used >= usable` 记为 0。
 - 365 不是“无限”，是“一年内不需要动作”。
 
-> 安全余量是策略，不是物理常数。金融核心系统可能保留 30%，互联网业务可能只保留 5%。v0.3 会支持按 resource 覆盖。
+> 安全余量是策略，不是物理常数。金融核心系统可能保留 30%，互联网业务可能只保留 5%。v0.3 已支持按 resource 的 `safetyMargin` 覆盖，缺省 0.9。
 
 ### 4. 数据质量
 
@@ -175,7 +177,7 @@ draft ──提交──> pending ──批准──> approved ──执行─�
 - `pending` 必须有至少一份 Evidence。
 - `approved` 必须有 reviewer 和 dueDate。
 - `executed` 必须有执行结果和复核数据。
-- 所有状态变更写入 timeline，不可篡改（v0.3 用 append-only 表）。
+- 所有状态变更写入 timeline，不可篡改（SQLite store 落地后用 append-only 表）。
 
 ## 为什么 Review 是核心
 

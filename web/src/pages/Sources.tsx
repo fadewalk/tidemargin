@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Cloud,
   Database,
+  FileText,
   HardDrive,
   Plug,
   Server,
@@ -18,6 +19,7 @@ const kindLabel: Record<string, string> = {
   cmdb: "资产与归属（CMDB）",
   cloud: "云监控（Cloud）",
   database: "数据库导出（Exporter）",
+  config: "配置文件（capacity.yaml）",
 };
 
 const roleLabel: Record<string, string> = {
@@ -27,6 +29,14 @@ const roleLabel: Record<string, string> = {
 };
 
 const adapters = [
+  {
+    name: "capacity.yaml 资源目录",
+    role: "资源清单 + 归属",
+    status: "已接入",
+    tone: "ok",
+    icon: FileText,
+    note: "资源、总量、阈值、归属和查询都在 YAML 中声明；不需要改 Go 代码。",
+  },
   {
     name: "Prometheus / VictoriaMetrics",
     role: "指标",

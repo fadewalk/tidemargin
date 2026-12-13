@@ -20,7 +20,7 @@
 
 验证方式：找 3 个 SRE 看 10 分钟，问两个问题——“你看得懂吗？”“你会用它替代周报吗？”
 
-## M1 · 可接入（v0.2，进行中）
+## M1 · 可接入（v0.3，进行中）
 
 **假设**：一个团队能用现有 Prometheus + 一份 binding，在 30 分钟内看到自己的容量评审，而不是只看合成数据。
 
@@ -33,10 +33,13 @@
 - `/metrics`：Waterline 自身的水位/余量/用量指标。
 - 本地 Prometheus 30 天回填脚本 `deploy/prometheus/gen_seed.py`。
 - 深浅双主题，`?theme=light` 可直接切换。
+- `capacity.yaml` 配置驱动：多数据源、资源清单、window/step、阈值、安全余量、凭据环境变量。
+- 多 Prometheus / VictoriaMetrics 源并行接入；配置模式失败时资源显式变为 `unknown`，不回退合成值。
+- 配置校验与单测：未知字段、重复 id、未知 source、非法阈值、窗口/步长。
 
 待完成：
 
-- `capacity.yaml` 解析 + SQLite store + 资源 CRUD。
+- SQLite store + 资源/评审写操作 + append-only timeline。
 - K8s / node_exporter / redis_exporter 三个 adapter 的自动发现。
 - 每日聚合任务、时区、失败重试。
 - 周报导出（Markdown/HTML）与飞书 webhook。
@@ -50,7 +53,7 @@
 - 算法有 golden file：固定输入 → 固定输出。
 - README quickstart 从零走一遍不超过 10 分钟（不含拉镜像）。
 
-## M2 · 可评审（12 周）
+## M2 · 可评审（v0.4，12 周）
 
 **假设**：评审工作流是留存的关键，而不是图表。
 

@@ -3,6 +3,9 @@ bin/
 web/node_modules/
 web/dist/assets/
 
+# local capacity topology
+capacity.yaml
+
 # local data
 *.db
 *.db-journal
@@ -17,3 +20,6 @@ web/dist/assets/
 # env
 .env
 .env.local
+
+# codegraph local index
+.codegraph/

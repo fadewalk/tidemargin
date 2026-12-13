@@ -43,7 +43,7 @@ export function Reviews() {
             每一份评审都可以被追问：为什么现在做、为什么是这个量、做完怎么验证。
           </p>
         </div>
-        <button className="btn" disabled title="demo 只读">
+        <button className="btn" disabled title="当前版本只读">
           <Plus size={14} /> 新建评审
         </button>
       </div>
@@ -101,7 +101,7 @@ export function Reviews() {
       </section>
 
       <div className="small muted-2 section-gap">
-        评审状态：草稿 → 待审批 → 已批准 / 已拒绝 → 已执行。demo 中审批动作只读。
+        评审状态：草稿 → 待审批 → 已批准 / 已拒绝 → 已执行。当前版本审批动作只读。
       </div>
     </>
   );

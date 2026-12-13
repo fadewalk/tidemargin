@@ -64,12 +64,14 @@ export function formatDays(days: number): string {
 export function qualityLabel(q: string): string {
   if (q === "good") return "完整";
   if (q === "partial") return "部分缺失";
+  if (q === "unknown") return "未接入指标";
   return "已失联";
 }
 
 export function qualityClass(q: string): string {
   if (q === "good") return "quality-good";
   if (q === "partial") return "quality-partial";
+  if (q === "unknown") return "quality-unknown";
   return "quality-stale";
 }
 

@@ -1,5 +1,7 @@
 package live
 
+import "time"
+
 // Binding maps one Waterline resource to one metric query. Inventory
 // (nameplate, owner, org) comes from the resource catalog; only the usage
 // signal comes from the metrics source. That separation is what lets the same
@@ -7,6 +9,8 @@ package live
 type Binding struct {
 	ResourceID string
 	Query      string
+	Window     time.Duration
+	Step       time.Duration
 }
 
 var Bindings = []Binding{

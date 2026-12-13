@@ -44,7 +44,7 @@ type RangeResult struct {
 - **一个 binding 只解析出一条序列。** 聚合写在 PromQL 里（`sum` / `avg` / `max by (...)`），连接器不替用户猜。
 - **只读。** 不写被监控系统，不触发扩容，不修改 CMDB。
 - **凭据不进仓库。** 用 CLI 参数、环境变量或 Secret 注入。
-- **失败可见。** 连接器健康检查失败时回退到合成数据，并在 `/api/sources` 和页面标注，不静默伪装成真实数据。
+- **失败可见。** 配置模式下查询失败会把资源标为 `unknown`，数据源标为 `degraded/error`；演示模式才回退到合成数据并在页面标注。
 
 ### 为什么不把多条序列相加
 
@@ -60,10 +60,11 @@ GET /api/v1/query_range?query=...&start=...&end=...&step=1h
 
 当前实现：
 
-- 查询窗口 30 天，步长 1 小时。
+- 每个资源可在 `capacity.yaml` 中声明 `window` 和 `step`，缺省 30 天 / 1 小时。
 - 按 UTC 天分桶，计算每日 P95 和 Max。
 - `samples / expected` 作为数据质量；缺失样本不写成 0。
-- Basic Auth 可选；超时默认 12 秒。
+- 一个 Provider 可配置多个 Prometheus / VictoriaMetrics source，资源通过 `source` 字段选择。
+- Basic Auth 可选，凭据只从环境变量读取；超时默认 12 秒。
 
 ### 一个真实的坑：窗口必须对齐 step
 
@@ -123,20 +124,37 @@ Waterline 的 `Connector` 更窄：只做 `Health` 和 `QueryRange` 两件事。
 
 一句话：**Gengfu 把“发生了什么”接进来，Waterline 把“还剩多少、什么时候用完、该不该批”算出来。** 两者可以共享连接器工程经验，但不共享领域模型。
 
-## 下一版连接器设计
+## 配置驱动（v0.3 已实现）
 
-v0.3 计划把现在硬编码在 `internal/live/catalog.go` 的 binding 抽成配置：
+`capacity.yaml` 把资源目录、数据源和查询放在一份文件里：
 
 ```yaml
+version: 1
+
 sources:
   - id: prometheus-prod
+    name: 生产 Prometheus
     kind: prometheus
     url: https://prometheus.example.com
-    auth:
-      basicAuthEnv: WATERLINE_PROM_AUTH
+    timeout: 12s
+    usernameEnv: WATERLINE_PROM_USER
+    passwordEnv: WATERLINE_PROM_PASSWORD
 
-bindings:
-  - resource: k8s:prod-payments:payments-api
+resources:
+  - id: payments-api
+    name: payments-api
+    domain: k8s
+    type: namespace
+    org:
+      group: 示例集团
+      project: 支付
+      env: prod
+      module: payments-api
+    owner: 交易平台组
+    total: 320
+    allocated: 286
+    unit: vCPU
+    safetyMargin: 0.9
     source: prometheus-prod
     query: |
       sum(rate(container_cpu_usage_seconds_total{cluster="prod-payments-k8s",namespace="payments-api"}[5m]))
@@ -145,7 +163,17 @@ bindings:
       * 100
     window: 30d
     step: 1h
-    unit: vCPU
+    threshold:
+      low: 40
+      high: 80
+      targetHeadroomDays: 30
 ```
 
-这样新增数据源不改领域模型，也不改前端；只增加 adapter 和 binding。
+规则：
+
+- `resources` 是主键；`source` 可以省略，省略时是 inventory-only，水位为 `unknown`。
+- `query` 必须返回一条序列；需要多 Pod/多实例聚合时，在 PromQL 里写 `sum` / `avg` / `max by`。
+- `usernameEnv` / `passwordEnv` 只写变量名；变量缺失时启动直接失败，不静默匿名查询。
+- 未知字段、重复 id、未知 source、非法阈值都会在启动时失败。
+
+这样新增资源，或新增同协议的 Prometheus / VictoriaMetrics 数据源，不改领域模型和前端，只改 YAML；新增协议仍需 adapter。

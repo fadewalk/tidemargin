@@ -50,6 +50,15 @@ func TestHeadroomDays(t *testing.T) {
 	}
 }
 
+func TestHeadroomDaysWithMargin(t *testing.T) {
+	if got := HeadroomDaysWithMargin(100, 50, 1, 0.8); got != 30 {
+		t.Fatalf("margin 0.8 = %d, want 30", got)
+	}
+	if got := HeadroomDaysWithMargin(100, 50, 1, 1.5); got != 40 {
+		t.Fatalf("invalid margin should fall back to default, got %d", got)
+	}
+}
+
 func TestDataQuality(t *testing.T) {
 	cases := []struct {
 		samples, expected int

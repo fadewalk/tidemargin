@@ -129,7 +129,7 @@ export function ResourceDetail() {
           <div>
             <div className="card-title">当前水位</div>
             <div className="card-sub">
-              阈值 {r.threshold.low}% / {r.threshold.high}% · 目标余量 {r.threshold.targetHeadroomDays} 天
+              阈值 {r.threshold.low}% / {r.threshold.high}% · 安全余量 {Math.round((r.safetyMargin || 0.9) * 100)}% · 目标余量 {r.threshold.targetHeadroomDays} 天
             </div>
           </div>
           <span className="mono small muted">{formatWater(r.waterLevel)}</span>
