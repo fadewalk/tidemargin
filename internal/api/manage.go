@@ -315,6 +315,10 @@ func (s *Server) createResourceSpec(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
+	if s.externalIDTaken(r, spec.ExternalID, spec.ID) {
+		writeError(w, http.StatusConflict, "该外部身份已被其他资源占用")
+		return
+	}
 	if msg := s.validateSourceBinding(r, spec.SourceID); msg != "" {
 		writeError(w, http.StatusBadRequest, msg)
 		return
@@ -336,7 +340,8 @@ func (s *Server) updateResourceSpec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if _, err := s.store.GetResourceSpec(r.Context(), id); err != nil {
+	existing, err := s.store.GetResourceSpec(r.Context(), id)
+	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
@@ -346,6 +351,15 @@ func (s *Server) updateResourceSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	if spec.ID == "" {
 		spec.ID = id
+	}
+	// The edit form does not carry upstream identity. Dropping it on save would
+	// make the next discovery treat an imported resource as a manual one, so
+	// preserve it unless the request explicitly sets a new value.
+	if spec.ExternalID == "" {
+		spec.ExternalID = existing.ExternalID
+	} else if spec.ExternalID != existing.ExternalID && s.externalIDTaken(r, spec.ExternalID, spec.ID) {
+		writeError(w, http.StatusConflict, "该外部身份已被其他资源占用")
+		return
 	}
 	if spec.ID != id {
 		writeError(w, http.StatusBadRequest, "resource id in body must match the path")
@@ -365,6 +379,17 @@ func (s *Server) updateResourceSpec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// externalIDTaken enforces one upstream object per row. Without this check a
+// client could point two resources at the same identity, making reconciliation
+// nondeterministic.
+func (s *Server) externalIDTaken(r *http.Request, externalID, selfID string) bool {
+	if strings.TrimSpace(externalID) == "" {
+		return false
+	}
+	other, err := s.store.GetResourceSpecByExternalID(r.Context(), externalID)
+	return err == nil && other.ID != selfID
 }
 
 func (s *Server) deleteResourceSpec(w http.ResponseWriter, r *http.Request) {

@@ -263,6 +263,29 @@ func TestGenericInventoryReconciliation(t *testing.T) {
 		t.Fatalf("rename created a duplicate row: %+v", specs)
 	}
 
+	// A console edit must not erase the upstream identity: the edit form does
+	// not know about externalId, so the API has to preserve it.
+	edit := renamed.Updated[0]
+	edit.ExternalID = ""
+	edit.Name = "改名后手工调整"
+	edit.Total = 40
+	var edited model.ResourceSpec
+	doJSON(t, srv.URL+"/api/resource-specs/"+edit.ID, http.MethodPut, edit, http.StatusOK, &edited)
+	if edited.ExternalID != "cmdb:host:101" {
+		t.Fatalf("external id lost on edit: %+v", edited)
+	}
+	if _, err := st.GetResourceSpecByExternalID(context.Background(), "cmdb:host:101"); err != nil {
+		t.Fatalf("lookup after edit: %v", err)
+	}
+
+	// Two rows must never claim the same upstream object.
+	other, err := st.GetResourceSpec(context.Background(), "cmdb-102")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.ExternalID = "cmdb:host:101"
+	doJSON(t, srv.URL+"/api/resource-specs/cmdb-102", http.MethodPut, other, http.StatusConflict, &map[string]string{})
+
 	// A local row that already owns the slug but has a different upstream
 	// identity is a conflict, not something to overwrite.
 	if _, err := st.UpsertResourceSpec(context.Background(), model.ResourceSpec{

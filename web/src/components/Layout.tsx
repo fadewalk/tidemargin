@@ -176,7 +176,7 @@ export function Layout() {
           </div>
           <div className="sidebar-meta">
             <span>{managedSources.length} 个数据源</span>
-            <span>v{health?.version ?? "0.12.0"}</span>
+            <span>v{health?.version ?? "0.12.1"}</span>
           </div>
           <div className="sidebar-note">容量评审，不是容量大盘。</div>
         </div>
