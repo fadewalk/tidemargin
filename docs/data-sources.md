@@ -68,7 +68,7 @@ type RangeResult struct {
 
 ```go
 type Descriptor struct {
-    Kind         string        // prometheus / victoriametrics / kubernetes / cmdb ...
+    Kind         string        // prometheus / victoriametrics / kubernetes / http-inventory ...
     Name         string
     Vendor       string
     Description  string
@@ -85,7 +85,7 @@ type Factory func(model.SourceConfig) (Connector, error)
 管理台接入流程：
 
 1. `GET /api/connectors` 拉取目录与字段 schema。
-2. 用户选择 stable 连接器，前端按 `configFields` 渲染表单（text/url/password/select/toggle）。
+2. 用户选择 stable 或 beta 连接器，前端按 `configFields` 渲染表单（text/url/password/select/toggle），按 `group` 分段。
 3. `POST /api/connections/test` 构建临时 connector 并 `Health`，返回逐步检查结果。
 4. 保存后写入 SQLite，`Provider.Reload()` 重建运行期 catalog。
 5. `GET /api/connections` 返回源状态、覆盖资源、最近同步和备注。
@@ -146,11 +146,23 @@ Prometheus 的 range query 在 `start + n*step` 处求值，并带 5 分钟 look
 ![从 Kubernetes 发现命名空间：多选、配额来源与无配额标记](/screenshots/discovery.png)
 
 ```text
-GET  /api/connections/{id}/discover   → 候选规格 + 已存在的 ID
-POST /api/connections/{id}/import     → 服务端重新 Discover，只写入选中的项
+GET  /api/connections/{id}/discover   → 候选规格 + 已有的本地 ID / 外部身份
+POST /api/connections/{id}/import     → 服务端重新 Discover，按 externalId 对账后写入
 ```
 
 导入后的资源保留 `origin:<连接ID>` 标签，但 `sourceId` 为空：它出现在资源水位里，数据质量显示“未接入指标”，水位为 `unknown`，直到有人给它绑定 PromQL。这一步不能省，否则容量页会出现“有总量、没使用率、却看起来像有水位”的资源。
+
+## 通用清单 / CMDB：映射而不是适配
+
+`http-inventory` 连接器面向所有“能返回 JSON 列表”的 CMDB 与资产系统。它不包含任何厂商代码：列表地址、分页方式、ID 与容量字段、归属字段都由操作者声明。蓝鲸、NetBox、自研平台只是同一套映射的不同配置。
+
+关键约定：
+
+- **`externalId` 是身份。** 上游改名不改身份，重复发现只会更新同一行；本地 ID 被异主资源占用时拒绝覆盖并报告冲突。
+- **已分配不是已使用。** CMDB 的 `allocated` 只用于展示，水位仍来自指标绑定。
+- **明确不做厂商插件。** 特殊签名、非 JSON 协议、嵌套展开留待真实需求出现。
+
+完整字段说明、对账矩阵与运维规范见 [CMDB 与资产清单接入](/cmdb-integration)。
 
 ## 多源路线
 
@@ -160,7 +172,7 @@ POST /api/connections/{id}/import     → 服务端重新 Discover，只写入�
 | Prometheus / VictoriaMetrics | 指标 | `/api/v1/query_range` | 已接入 |
 | Kubernetes API | 资源目录（命名空间 + 配额） | `/api/v1`，只读 | 已接入（发现） |
 | kube-state-metrics | 指标 | PromQL | 规划 |
-| CMDB（蓝鲸 CMDB / NetBox / 自研） | 归属 + 负责人 | REST / CSV | 规划 |
+| CMDB / 资产清单（任意 REST/JSON） | 资源目录 + 归属 + 负责人 | 声明式字段映射 | 已接入（beta） |
 | 云监控（CloudWatch / Azure Monitor / GCP） | 指标 | 各家 API | 规划 |
 | MySQL / Redis / Ceph exporter | 指标 | Prometheus 协议 | 规划；优先复用现有 exporter |
 | 存储管理 API | 池容量、配额 | 厂商 API | 规划 |

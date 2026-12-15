@@ -1618,3 +1618,30 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .discover-table tr.row-disabled .discover-name { text-decoration: none; }
 .discover-name { font-weight: 550; font-size: 12.5px; }
 .discover-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.form-subhead {
+  margin: 10px 0 -2px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: var(--muted-2);
+  text-transform: uppercase;
+}
+.form-subhead:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+.discover-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--amber) 26%, transparent);
+  background: var(--amber-soft);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.discover-hint svg { color: var(--amber); flex: none; margin-top: 2px; }

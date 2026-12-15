@@ -206,7 +206,7 @@ export function Resources() {
                   <tr key={resource.id} className="clickable" onClick={() => navigate(`/resources/${resource.id}`)}>
                     <td>
                       <div className="cell-main">{resource.name}</div>
-                      <div className="cell-sub">{resource.org.project} / {resource.org.module}</div>
+                      <div className="cell-sub">{[resource.org.project, resource.org.module].filter(Boolean).join(" / ") || resource.org.group || "未标注"}</div>
                     </td>
                     <td><span className="tag">{domainShort(resource.domain)}</span></td>
                     <td><CapacityBand value={resource.waterLevel} level={resource.level} threshold={resource.threshold} /></td>

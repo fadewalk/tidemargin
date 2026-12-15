@@ -247,6 +247,7 @@ export interface ConfigOption {
 export interface ConfigField {
   key: string;
   label: string;
+  group?: string;
   type: "text" | "password" | "url" | "number" | "select" | "toggle";
   placeholder?: string;
   help?: string;
@@ -290,6 +291,8 @@ export interface HealthReport {
 
 export interface ResourceSpec {
   id: string;
+  /** 上游稳定身份，身份对账以此为准；本地手工录入时为空。 */
+  externalId?: string;
   name: string;
   domain: Domain;
   type: string;
@@ -337,6 +340,7 @@ export interface DiscoverResponse {
   discoveredAt: string;
   specs: ResourceSpec[];
   existingIds: string[];
+  existingExternalIds: string[];
 }
 
 export interface ImportSkip {
@@ -346,6 +350,7 @@ export interface ImportSkip {
 
 export interface ImportResponse {
   created: ResourceSpec[];
+  updated: ResourceSpec[];
   skipped: ImportSkip[];
 }
 

@@ -42,8 +42,12 @@ type Option struct {
 // borrowing from mature alert platforms: the server owns the schema, the UI
 // renders it, and adding a source does not require a bespoke page.
 type ConfigField struct {
-	Key         string    `json:"key"`
-	Label       string    `json:"label"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Group is an optional form section title. It keeps long mapping forms
+	// (a generic CMDB adapter has twenty-odd fields) readable instead of one
+	// unbroken list.
+	Group       string    `json:"group,omitempty"`
 	Type        FieldType `json:"type"`
 	Placeholder string    `json:"placeholder,omitempty"`
 	Help        string    `json:"help,omitempty"`
@@ -235,7 +239,7 @@ func DefaultRegistry() *Registry {
 		Capabilities: []Capability{CapabilityInventory},
 		ConfigFields: []ConfigField{
 			{Key: "url", Label: "API 地址", Type: FieldURL, Required: true, Placeholder: "https://kubernetes.default.svc", Help: "集群内可用 https://kubernetes.default.svc。"},
-			{Key: "passwordEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "KUBE_TOKEN", Secret: true, Help: "只保存变量名，令牌由进程环境注入；留空则读 ServiceAccount。"},
+			{Group: "连接与鉴权", Key: "passwordEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "KUBE_TOKEN", Secret: true, Help: "只保存变量名，令牌由进程环境注入；留空则读 ServiceAccount。"},
 			{Key: "cluster", Label: "集群标识", Type: FieldText, Placeholder: "prod-sh-01", Help: "多集群时用于区分资源 ID 与归属。"},
 			{Key: "insecure", Label: "跳过 TLS 校验", Type: FieldToggle, Default: "false", Help: "仅实验环境使用。"},
 			{Key: "timeout", Label: "请求超时", Type: FieldText, Default: "10s", Placeholder: "10s"},
@@ -246,16 +250,36 @@ func DefaultRegistry() *Registry {
 		},
 	}, NewKubernetesFromSource)
 	mustRegister(Descriptor{
-		Kind: "cmdb", Name: "CMDB", Vendor: "BlueKing / NetBox", Status: "planned",
-		Description:  "补充资源目录、归属、负责人和生命周期，不重复造 CMDB。",
+		Kind: "http-inventory", Name: "通用清单 / CMDB", Vendor: "任意 REST / JSON", Status: "beta",
+		Description:  "用字段映射把任意 CMDB 或资产清单接口接进来：不写厂商代码，只描述列表在哪、字段叫什么。",
 		Capabilities: []Capability{CapabilityInventory, CapabilityOwnership},
 		ConfigFields: []ConfigField{
-			{Key: "url", Label: "CMDB 地址", Type: FieldURL, Required: true, Placeholder: "https://cmdb.example.com"},
-			{Key: "tokenEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "CMDB_TOKEN", Help: "只保存变量名，不保存令牌。"},
-			{Key: "business", Label: "业务范围", Type: FieldText, Placeholder: "支付 / 核心交易"},
+			{Group: "连接与鉴权", Key: "url", Label: "列表接口地址", Type: FieldURL, Required: true, Placeholder: "https://cmdb.example.com/api/v1/hosts", Help: "GET 时可带固定查询参数；分页参数由下方配置追加。"},
+			{Group: "连接与鉴权", Key: "method", Label: "请求方法", Type: FieldSelect, Default: "GET", Options: []Option{{Value: "GET", Label: "GET"}, {Value: "POST", Label: "POST（搜索式接口）"}}, Help: "只读接口；POST 用于必须传查询体的系统。"},
+			{Group: "连接与鉴权", Key: "passwordEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "CMDB_TOKEN", Secret: true, Help: "只保存变量名，令牌由进程环境注入。"},
+			{Group: "连接与鉴权", Key: "authHeader", Label: "鉴权请求头", Type: FieldText, Default: "Authorization", Help: "常见为 Authorization 或 X-API-Key。"},
+			{Group: "连接与鉴权", Key: "authScheme", Label: "鉴权前缀", Type: FieldText, Default: "Bearer", Help: "Bearer 会拼成 “Bearer <token>”；留空则直接发送 token。"},
+			{Group: "连接与鉴权", Key: "timeout", Label: "请求超时", Type: FieldText, Default: "12s", Placeholder: "12s", Help: "单页读取超时；大清单可调到 30s。"},
+			{Group: "清单与身份", Key: "itemsPath", Label: "列表路径", Type: FieldText, Required: true, Placeholder: "data.items", Help: "响应里数组所在的位置；支持点号路径。"},
+			{Group: "清单与身份", Key: "idPath", Label: "对象 ID 路径", Type: FieldText, Required: true, Placeholder: "id", Help: "上游稳定主键，身份对账以它为准；改显示名不会产生新资源。"},
+			{Group: "清单与身份", Key: "namePath", Label: "名称路径", Type: FieldText, Default: "name", Placeholder: "name"},
+			{Group: "容量映射", Key: "totalPath", Label: "容量上限字段", Type: FieldText, Placeholder: "cpu_cores", Help: "可留空；空值表示只同步归属，不提供容量上限。"},
+			{Group: "容量映射", Key: "allocatedPath", Label: "已分配字段", Type: FieldText, Placeholder: "cpu_allocated", Help: "只作展示；水位仍来自指标，不拿它当使用率。"},
+			{Group: "容量映射", Key: "unit", Label: "容量单位", Type: FieldText, Default: "vCPU", Placeholder: "vCPU / GB / TiB"},
+			{Group: "容量映射", Key: "domain", Label: "资源域", Type: FieldSelect, Default: "vm", Options: []Option{{Value: "vm", Label: "虚拟机"}, {Value: "k8s", Label: "K8s"}, {Value: "redis", Label: "Redis"}, {Value: "mysql", Label: "MySQL"}, {Value: "ceph", Label: "Ceph"}, {Value: "storage", Label: "存储"}, {Value: "other", Label: "其他"}}},
+			{Group: "容量映射", Key: "type", Label: "资源类型", Type: FieldText, Default: "host", Placeholder: "host / vm / instance"},
+			{Group: "归属映射", Key: "groupPath", Label: "归属·组", Type: FieldText, Placeholder: "business.name"},
+			{Group: "归属映射", Key: "projectPath", Label: "归属·项目", Type: FieldText, Placeholder: "project"},
+			{Group: "归属映射", Key: "envPath", Label: "归属·环境", Type: FieldText, Placeholder: "env"},
+			{Group: "归属映射", Key: "modulePath", Label: "归属·模块", Type: FieldText, Placeholder: "module"},
+			{Group: "归属映射", Key: "ownerPath", Label: "负责人", Type: FieldText, Placeholder: "owner", Help: "留空或取不到时标为“未标注”，不猜。"},
+			{Group: "归属映射", Key: "tagsPath", Label: "标签字段", Type: FieldText, Placeholder: "tags", Help: "数组或逗号分隔字符串；会与系统标签合并。"},
+			{Group: "分页与请求体", Key: "pagination", Label: "分页方式", Type: FieldSelect, Default: "offset", Options: []Option{{Value: "offset", Label: "offset / limit"}, {Value: "page", Label: "page / limit"}, {Value: "none", Label: "不分页"}}},
+			{Group: "分页与请求体", Key: "pageSize", Label: "每页条数", Type: FieldText, Default: "200", Placeholder: "200"},
+			{Group: "分页与请求体", Key: "body", Label: "POST 请求体模板", Type: FieldText, Default: "{}", Placeholder: "{\"start\": {{offset}}, \"limit\": {{limit}}}", Help: "仅 POST 使用；支持 {{offset}} / {{limit}} / {{page}} 占位。"},
 		},
-		Scopes: []Scope{{Name: "business:read", Label: "业务读取", Description: "读取业务、集群、模块与负责人", Required: true}},
-	}, nil)
+		Scopes: []Scope{{Name: "inventory:read", Label: "清单读取", Description: "只读列表接口，不写回上游", Required: true}},
+	}, NewHTTPInventoryFromSource)
 	mustRegister(Descriptor{
 		Kind: "cloud", Name: "Cloud Monitor", Vendor: "AWS / Azure / GCP / 阿里云", Status: "planned",
 		Description:  "读取云资源池的指标与配额；需要处理 API 限流、延迟和账单口径。",

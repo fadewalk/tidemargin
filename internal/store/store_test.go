@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -332,5 +333,74 @@ func TestFinishTaskRunTrimsHistory(t *testing.T) {
 	}
 	if runs[0].ID != fmt.Sprintf("TR-%04d", total-1) {
 		t.Fatalf("newest run lost: %+v", runs[0])
+	}
+}
+
+// A v0.11 database has no external_id column. Opening it must migrate in
+// place, not fail because an index references a column that does not exist yet,
+// and the new identity must be immediately usable.
+func TestMigrateAddsExternalID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v011.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE resources (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		domain TEXT NOT NULL,
+		type TEXT NOT NULL,
+		org_group TEXT NOT NULL DEFAULT '',
+		org_project TEXT NOT NULL DEFAULT '',
+		org_env TEXT NOT NULL DEFAULT '',
+		org_module TEXT NOT NULL DEFAULT '',
+		owner TEXT NOT NULL DEFAULT '',
+		total REAL NOT NULL DEFAULT 0,
+		allocated REAL NOT NULL DEFAULT 0,
+		unit TEXT NOT NULL DEFAULT '',
+		tags TEXT NOT NULL DEFAULT '[]',
+		threshold_low REAL NOT NULL DEFAULT 40,
+		threshold_high REAL NOT NULL DEFAULT 80,
+		target_headroom_days INTEGER NOT NULL DEFAULT 30,
+		safety_margin REAL NOT NULL DEFAULT 0.9,
+		source_id TEXT NOT NULL DEFAULT '',
+		query TEXT NOT NULL DEFAULT '',
+		window TEXT NOT NULL DEFAULT '30d',
+		step TEXT NOT NULL DEFAULT '1h',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO resources (id, name, domain, type, created_at, updated_at)
+		VALUES ('legacy', '旧资源', 'vm', 'host', 'now', 'now')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open v0.11 database: %v", err)
+	}
+	defer st.Close()
+
+	ctx := context.Background()
+	legacy, err := st.GetResourceSpec(ctx, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.ExternalID != "" {
+		t.Fatalf("legacy row external id = %q", legacy.ExternalID)
+	}
+	spec := legacy
+	spec.Total = 8
+	spec.Unit = "vCPU"
+	spec.ExternalID = "cmdb:host:1001"
+	if _, err := st.UpsertResourceSpec(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetResourceSpecByExternalID(ctx, "cmdb:host:1001")
+	if err != nil || got.ID != "legacy" {
+		t.Fatalf("lookup by external id: %+v %v", got, err)
 	}
 }

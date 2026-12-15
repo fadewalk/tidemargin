@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/fadewalk/tidemargin/internal/api"
@@ -32,6 +35,44 @@ func fakeKubernetes(t *testing.T) *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
+// fakeCMDB serves a deliberately non-BlueKing shape: objects arrive under
+// data.items, capacity sits on the object itself and paging is offset/limit.
+// The test never mentions a vendor: only field paths are configured.
+type fakeCMDB struct {
+	mu    sync.Mutex
+	hosts []map[string]any
+}
+
+func (f *fakeCMDB) set(hosts []map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hosts = hosts
+}
+
+func (f *fakeCMDB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	hosts := append([]map[string]any(nil), f.hosts...)
+	f.mu.Unlock()
+
+	offset := 0
+	limit := 200
+	fmt.Sscanf(r.URL.Query().Get("offset"), "%d", &offset)
+	fmt.Sscanf(r.URL.Query().Get("limit"), "%d", &limit)
+	if limit <= 0 {
+		limit = 200
+	}
+	if offset > len(hosts) {
+		offset = len(hosts)
+	}
+	end := offset + limit
+	if end > len(hosts) {
+		end = len(hosts)
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"data": map[string]any{"items": hosts[offset:end], "total": len(hosts)},
+	})
+}
+
 func TestDiscoverAndImportResources(t *testing.T) {
 	upstream := fakeKubernetes(t)
 	defer upstream.Close()
@@ -54,13 +95,17 @@ func TestDiscoverAndImportResources(t *testing.T) {
 	defer srv.Close()
 
 	var preview struct {
-		SourceID string               `json:"sourceId"`
-		Specs    []model.ResourceSpec `json:"specs"`
-		Existing []string             `json:"existingIds"`
+		SourceID     string               `json:"sourceId"`
+		Specs        []model.ResourceSpec `json:"specs"`
+		Existing     []string             `json:"existingIds"`
+		ExistingExts []string             `json:"existingExternalIds"`
 	}
 	doJSON(t, srv.URL+"/api/connections/k8s-local/discover", http.MethodGet, nil, http.StatusOK, &preview)
 	if preview.SourceID != "k8s-local" || len(preview.Specs) != 2 {
 		t.Fatalf("preview = %+v", preview)
+	}
+	if len(preview.Existing) != 0 || len(preview.ExistingExts) != 0 {
+		t.Fatalf("empty catalog must report no existing identities: %+v", preview)
 	}
 	var checkout model.ResourceSpec
 	for _, spec := range preview.Specs {
@@ -71,9 +116,13 @@ func TestDiscoverAndImportResources(t *testing.T) {
 	if checkout.Total != 8 || checkout.Allocated != 6 || checkout.Owner != "交易平台组" {
 		t.Fatalf("checkout spec = %+v", checkout)
 	}
+	if checkout.ExternalID != "k8s-local:namespace:checkout" {
+		t.Fatalf("checkout external id = %q", checkout.ExternalID)
+	}
 
 	var imported struct {
 		Created []model.ResourceSpec `json:"created"`
+		Updated []model.ResourceSpec `json:"updated"`
 		Skipped []struct {
 			ID     string `json:"id"`
 			Reason string `json:"reason"`
@@ -81,30 +130,168 @@ func TestDiscoverAndImportResources(t *testing.T) {
 	}
 	doJSON(t, srv.URL+"/api/connections/k8s-local/import", http.MethodPost,
 		map[string]any{"ids": []string{checkout.ID, "does-not-exist"}}, http.StatusOK, &imported)
-	if len(imported.Created) != 1 || len(imported.Skipped) != 1 {
+	if len(imported.Created) != 1 || len(imported.Updated) != 0 || len(imported.Skipped) != 1 {
 		t.Fatalf("import = %+v", imported)
 	}
 	if imported.Skipped[0].Reason == "" {
 		t.Fatal("skipped entries need a reason")
 	}
 
-	// Importing twice must not duplicate or overwrite.
+	// Importing an unchanged object again must be a no-op, not a duplicate.
 	var again struct {
 		Created []model.ResourceSpec `json:"created"`
+		Updated []model.ResourceSpec `json:"updated"`
 		Skipped []struct {
-			ID string `json:"id"`
+			ID     string `json:"id"`
+			Reason string `json:"reason"`
 		} `json:"skipped"`
 	}
 	doJSON(t, srv.URL+"/api/connections/k8s-local/import", http.MethodPost,
 		map[string]any{"ids": []string{checkout.ID}}, http.StatusOK, &again)
-	if len(again.Created) != 0 || len(again.Skipped) != 1 {
+	if len(again.Created) != 0 || len(again.Updated) != 0 || len(again.Skipped) != 1 {
 		t.Fatalf("second import = %+v", again)
+	}
+	if again.Skipped[0].Reason != "已是最新，无需更新" {
+		t.Fatalf("second import reason = %q", again.Skipped[0].Reason)
 	}
 
 	var specs []model.ResourceSpec
 	doJSON(t, srv.URL+"/api/resource-specs", http.MethodGet, nil, http.StatusOK, &specs)
 	if len(specs) != 1 || specs[0].ID != checkout.ID {
 		t.Fatalf("catalog = %+v", specs)
+	}
+}
+
+// TestGenericInventoryReconciliation covers the "any CMDB" path end to end:
+// declaration-only mapping, paged reads, rename-in-place and ID conflicts.
+func TestGenericInventoryReconciliation(t *testing.T) {
+	upstream := &fakeCMDB{}
+	upstream.set([]map[string]any{
+		{"id": 101, "name": "vm-checkout-01", "cpu_total": 16, "cpu_allocated": 9,
+			"biz": map[string]any{"name": "交易平台组"}, "owner": "张三", "tags": []string{"prod"}},
+		{"id": 102, "name": "vm-checkout-02", "cpu_total": 8, "cpu_allocated": 3,
+			"biz": map[string]any{"name": "交易平台组"}, "owner": "李四"},
+	})
+	server := httptest.NewServer(upstream)
+	defer server.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.UpsertSource(context.Background(), model.SourceConfig{
+		ID: "cmdb", Name: "资产清单", Kind: "http-inventory", URL: server.URL + "/hosts",
+		Timeout: "2s", Enabled: true,
+		Options: map[string]string{
+			"itemsPath": "data.items", "idPath": "id", "namePath": "name",
+			"totalPath": "cpu_total", "allocatedPath": "cpu_allocated",
+			"groupPath": "biz.name", "ownerPath": "owner", "tagsPath": "tags",
+			"pagination": "offset", "pageSize": "1",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	api.NewManaged(nil, st, connector.DefaultRegistry()).Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var preview struct {
+		Specs []model.ResourceSpec `json:"specs"`
+	}
+	doJSON(t, srv.URL+"/api/connections/cmdb/discover", http.MethodGet, nil, http.StatusOK, &preview)
+	if len(preview.Specs) != 2 {
+		t.Fatalf("paged discovery lost objects: %+v", preview.Specs)
+	}
+	first := preview.Specs[0]
+	if first.ExternalID != "cmdb:host:101" || first.ID != "cmdb-101" {
+		t.Fatalf("identity mapping = %+v", first)
+	}
+	if first.Total != 16 || first.Allocated != 9 || first.Org.Group != "交易平台组" || first.Owner != "张三" {
+		t.Fatalf("field mapping = %+v", first)
+	}
+	if first.Unit != "vCPU" || first.Domain != "vm" || first.Type != "host" {
+		t.Fatalf("defaults = %+v", first)
+	}
+
+	doJSON(t, srv.URL+"/api/connections/cmdb/import", http.MethodPost,
+		map[string]any{"ids": []string{"cmdb-101", "cmdb-102"}}, http.StatusOK, &struct {
+			Created []model.ResourceSpec `json:"created"`
+		}{})
+
+	// Upstream renames 101 and adds 103. Renaming must update, not duplicate.
+	upstream.set([]map[string]any{
+		{"id": 101, "name": "vm-checkout-01-renamed", "cpu_total": 32, "cpu_allocated": 9,
+			"biz": map[string]any{"name": "交易平台组"}, "owner": "张三"},
+		{"id": 102, "name": "vm-checkout-02", "cpu_total": 8, "cpu_allocated": 3,
+			"biz": map[string]any{"name": "交易平台组"}, "owner": "李四"},
+		{"id": 103, "name": "vm-search-01", "cpu_total": 4, "cpu_allocated": 1,
+			"biz": map[string]any{"name": "搜索组"}, "owner": "王五"},
+	})
+
+	var after struct {
+		ExistingExts []string             `json:"existingExternalIds"`
+		Specs        []model.ResourceSpec `json:"specs"`
+	}
+	doJSON(t, srv.URL+"/api/connections/cmdb/discover", http.MethodGet, nil, http.StatusOK, &after)
+	if len(after.ExistingExts) != 2 {
+		t.Fatalf("existing external ids = %+v", after.ExistingExts)
+	}
+
+	var renamed struct {
+		Created []model.ResourceSpec `json:"created"`
+		Updated []model.ResourceSpec `json:"updated"`
+		Skipped []struct {
+			ID     string `json:"id"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	doJSON(t, srv.URL+"/api/connections/cmdb/import", http.MethodPost,
+		map[string]any{"ids": []string{"cmdb-101"}}, http.StatusOK, &renamed)
+	if len(renamed.Created) != 0 || len(renamed.Updated) != 1 {
+		t.Fatalf("rename must update in place: %+v", renamed)
+	}
+	if renamed.Updated[0].ID != "cmdb-101" || renamed.Updated[0].Name != "vm-checkout-01-renamed" {
+		t.Fatalf("updated spec = %+v", renamed.Updated[0])
+	}
+
+	var specs []model.ResourceSpec
+	doJSON(t, srv.URL+"/api/resource-specs", http.MethodGet, nil, http.StatusOK, &specs)
+	if len(specs) != 2 {
+		t.Fatalf("rename created a duplicate row: %+v", specs)
+	}
+
+	// A local row that already owns the slug but has a different upstream
+	// identity is a conflict, not something to overwrite.
+	if _, err := st.UpsertResourceSpec(context.Background(), model.ResourceSpec{
+		ID: "cmdb-103", ExternalID: "manual:host:103", Name: "人工录入的 103",
+		Domain: "vm", Type: "host", Unit: "vCPU", Total: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var conflict struct {
+		Updated []model.ResourceSpec `json:"updated"`
+		Skipped []struct {
+			ID     string `json:"id"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+	}
+	doJSON(t, srv.URL+"/api/connections/cmdb/import", http.MethodPost,
+		map[string]any{"ids": []string{"cmdb-103"}}, http.StatusOK, &conflict)
+	if len(conflict.Updated) != 0 || len(conflict.Skipped) != 1 {
+		t.Fatalf("conflict import = %+v", conflict)
+	}
+	if conflict.Skipped[0].Reason == "" {
+		t.Fatal("conflict must explain itself")
+	}
+	kept, err := st.GetResourceSpec(context.Background(), "cmdb-103")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Name != "人工录入的 103" || kept.ExternalID != "manual:host:103" {
+		t.Fatalf("conflict overwrote the local row: %+v", kept)
 	}
 }
 

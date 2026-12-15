@@ -35,3 +35,6 @@ docs/.vitepress/dist/
 
 # local Archify workspace
 .archify/
+
+# typescript build info
+*.tsbuildinfo

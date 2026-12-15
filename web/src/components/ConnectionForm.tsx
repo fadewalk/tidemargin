@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, FlaskConical, Link2, XCircle } from "lucide-react";
 import { api } from "../api";
 import type { ConnectorDescriptor, HealthReport, SourceConfig, SourceView } from "../types";
@@ -259,14 +259,17 @@ export function ConnectionForm({ open, onClose, connectors, source, initialKind,
         <div className="form-section">
           <div className="section-label">连接参数</div>
           <div className="form-grid">
-            {descriptor.configFields.map((field) => (
-              <Field
-                key={field.key}
-                label={field.label}
-                required={field.required}
-                hint={field.help}
-                className={field.key === "url" ? "field-span-2" : ""}
-              >
+            {descriptor.configFields.map((field, index) => (
+              <Fragment key={field.key}>
+                {field.group && field.group !== descriptor.configFields[index - 1]?.group && (
+                  <div className="form-subhead field-span-2">{field.group}</div>
+                )}
+                <Field
+                  label={field.label}
+                  required={field.required}
+                  hint={field.help}
+                  className={field.key === "url" ? "field-span-2" : ""}
+                >
                 {field.type === "select" ? (
                   <select
                     className="form-input"
@@ -301,8 +304,9 @@ export function ConnectionForm({ open, onClose, connectors, source, initialKind,
                       values: { ...current.values, [field.key]: event.target.value },
                     }))}
                   />
-                )}
-              </Field>
+                  )}
+                </Field>
+              </Fragment>
             ))}
           </div>
           <div className="inline-note">

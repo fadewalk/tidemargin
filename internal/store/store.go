@@ -100,6 +100,7 @@ func (s *Store) migrate() error {
 			threshold_high REAL NOT NULL DEFAULT 80,
 			target_headroom_days INTEGER NOT NULL DEFAULT 30,
 			safety_margin REAL NOT NULL DEFAULT 0.9,
+			external_id TEXT NOT NULL DEFAULT '',
 			source_id TEXT NOT NULL DEFAULT '',
 			query TEXT NOT NULL DEFAULT '',
 			window TEXT NOT NULL DEFAULT '30d',
@@ -223,6 +224,20 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("add sources.options: %w", err)
 		}
 	}
+	// v0.12 adds the upstream identity used for reconciliation. Existing rows
+	// keep an empty value and are still matched by local ID.
+	var hasExternal int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('resources') WHERE name = 'external_id'`).Scan(&hasExternal); err != nil {
+		return fmt.Errorf("inspect resources schema: %w", err)
+	}
+	if hasExternal == 0 {
+		if _, err := s.db.Exec(`ALTER TABLE resources ADD COLUMN external_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add resources.external_id: %w", err)
+		}
+	}
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_resources_external_id ON resources(external_id)`); err != nil {
+		return fmt.Errorf("index resources.external_id: %w", err)
+	}
 	return nil
 }
 
@@ -331,7 +346,7 @@ func (s *Store) DeleteSource(ctx context.Context, id string) error {
 func (s *Store) ListResourceSpecs(ctx context.Context) ([]model.ResourceSpec, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name, domain, type, org_group, org_project, org_env, org_module,
 		owner, total, allocated, unit, tags, threshold_low, threshold_high, target_headroom_days,
-		safety_margin, source_id, query, window, step, created_at, updated_at
+		safety_margin, external_id, source_id, query, window, step, created_at, updated_at
 		FROM resources ORDER BY org_group, org_project, org_module, id`)
 	if err != nil {
 		return nil, err
@@ -351,8 +366,26 @@ func (s *Store) ListResourceSpecs(ctx context.Context) ([]model.ResourceSpec, er
 func (s *Store) GetResourceSpec(ctx context.Context, id string) (model.ResourceSpec, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, name, domain, type, org_group, org_project, org_env, org_module,
 		owner, total, allocated, unit, tags, threshold_low, threshold_high, target_headroom_days,
-		safety_margin, source_id, query, window, step, created_at, updated_at
+		safety_margin, external_id, source_id, query, window, step, created_at, updated_at
 		FROM resources WHERE id = ?`, id)
+	spec, err := scanResource(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ResourceSpec{}, ErrNotFound
+	}
+	return spec, err
+}
+
+// GetResourceSpecByExternalID resolves the upstream identity. Reconciliation
+// uses it before falling back to the local ID, so a renamed object updates its
+// existing row instead of creating a second one.
+func (s *Store) GetResourceSpecByExternalID(ctx context.Context, externalID string) (model.ResourceSpec, error) {
+	if externalID == "" {
+		return model.ResourceSpec{}, ErrNotFound
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT id, name, domain, type, org_group, org_project, org_env, org_module,
+		owner, total, allocated, unit, tags, threshold_low, threshold_high, target_headroom_days,
+		safety_margin, external_id, source_id, query, window, step, created_at, updated_at
+		FROM resources WHERE external_id = ?`, externalID)
 	spec, err := scanResource(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.ResourceSpec{}, ErrNotFound
@@ -370,7 +403,7 @@ func scanResource(row scanner) (model.ResourceSpec, error) {
 	var targetHeadroom int
 	if err := row.Scan(&spec.ID, &spec.Name, &spec.Domain, &spec.Type, &spec.Org.Group, &spec.Org.Project,
 		&spec.Org.Env, &spec.Org.Module, &spec.Owner, &spec.Total, &spec.Allocated, &spec.Unit, &tags,
-		&spec.Threshold.Low, &spec.Threshold.High, &targetHeadroom, &spec.SafetyMargin, &spec.SourceID,
+		&spec.Threshold.Low, &spec.Threshold.High, &targetHeadroom, &spec.SafetyMargin, &spec.ExternalID, &spec.SourceID,
 		&spec.Query, &spec.Window, &spec.Step, &spec.CreatedAt, &spec.UpdatedAt); err != nil {
 		return model.ResourceSpec{}, err
 	}
@@ -397,9 +430,9 @@ func (s *Store) UpsertResourceSpec(ctx context.Context, spec model.ResourceSpec)
 	tags, _ := json.Marshal(spec.Tags)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO resources
 		(id, name, domain, type, org_group, org_project, org_env, org_module, owner, total, allocated,
-		 unit, tags, threshold_low, threshold_high, target_headroom_days, safety_margin, source_id,
+		 unit, tags, threshold_low, threshold_high, target_headroom_days, safety_margin, external_id, source_id,
 		 query, window, step, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name, domain = excluded.domain, type = excluded.type,
 			org_group = excluded.org_group, org_project = excluded.org_project,
@@ -407,12 +440,13 @@ func (s *Store) UpsertResourceSpec(ctx context.Context, spec model.ResourceSpec)
 			total = excluded.total, allocated = excluded.allocated, unit = excluded.unit,
 			tags = excluded.tags, threshold_low = excluded.threshold_low, threshold_high = excluded.threshold_high,
 			target_headroom_days = excluded.target_headroom_days, safety_margin = excluded.safety_margin,
+			external_id = excluded.external_id,
 			source_id = excluded.source_id, query = excluded.query, window = excluded.window,
 			step = excluded.step, updated_at = excluded.updated_at`,
 		spec.ID, spec.Name, spec.Domain, spec.Type, spec.Org.Group, spec.Org.Project, spec.Org.Env,
 		spec.Org.Module, spec.Owner, spec.Total, spec.Allocated, spec.Unit, string(tags),
 		spec.Threshold.Low, spec.Threshold.High, spec.Threshold.TargetHeadroomDays, spec.SafetyMargin,
-		spec.SourceID, spec.Query, spec.Window, spec.Step, spec.CreatedAt, spec.UpdatedAt)
+		spec.ExternalID, spec.SourceID, spec.Query, spec.Window, spec.Step, spec.CreatedAt, spec.UpdatedAt)
 	if err != nil {
 		return model.ResourceSpec{}, err
 	}

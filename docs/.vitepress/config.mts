@@ -42,6 +42,7 @@ const zhTheme = {
     {
       text: '使用',
       items: [
+        { text: 'CMDB 接入', link: '/cmdb-integration' },
         { text: 'API', link: '/api' },
         { text: '身份与权限', link: '/security' }
       ]
@@ -105,6 +106,7 @@ const enTheme = {
     {
       text: 'Operate',
       items: [
+        { text: 'CMDB integration', link: '/en/cmdb-integration' },
         { text: 'API', link: '/en/api' },
         { text: 'Identity and access', link: '/en/security' }
       ]

@@ -32,12 +32,17 @@ type ResourceSpec struct {
 	Tags         []string  `json:"tags"`
 	Threshold    Threshold `json:"threshold"`
 	SafetyMargin float64   `json:"safetyMargin"`
-	SourceID     string    `json:"sourceId,omitempty"`
-	Query        string    `json:"query,omitempty"`
-	Window       string    `json:"window"`
-	Step         string    `json:"step"`
-	CreatedAt    string    `json:"createdAt,omitempty"`
-	UpdatedAt    string    `json:"updatedAt,omitempty"`
+	// ExternalID is the upstream identity, e.g. "prod-sh:namespace:payments".
+	// It is what reconciliation matches on: a renamed object keeps its row,
+	// while a new object with a colliding local ID is rejected instead of
+	// silently overwriting someone else's resource.
+	ExternalID string `json:"externalId,omitempty"`
+	SourceID   string `json:"sourceId,omitempty"`
+	Query      string `json:"query,omitempty"`
+	Window     string `json:"window"`
+	Step       string `json:"step"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
 }
 
 // Settings is the small set of instance-level preferences an operator can

@@ -150,13 +150,15 @@ draft ──submit──> pending ──approve──> approved ──execute─
 | GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | 详情 / 更新 / 删除 |
 | POST | `/api/connections/test` | `sources:manage` | 使用未保存配置测试 |
 | POST | `/api/connections/{id}/test` | `sources:manage` | 测试已保存连接 |
-| GET | `/api/connections/{id}/discover` | `view` | 读取上游资源候选（K8s 命名空间 + ResourceQuota） |
-| POST | `/api/connections/{id}/import` | `resources:manage` | 把选中的候选写入资源目录（服务端重新发现后写入） |
+| GET | `/api/connections/{id}/discover` | `view` | 读取上游资源候选（K8s 命名空间或通用清单） |
+| POST | `/api/connections/{id}/import` | `resources:manage` | 按 `externalId` 对账写入选中的候选 |
 | POST | `/api/admin/reload` | `sources:manage` | 手动重建 Provider 缓存 |
 
 密钥不通过 API 写入。连接配置只保存环境变量名（如 `usernameEnv` / `passwordEnv`），实际值由部署环境注入。
 
-发现接口返回 `{sourceId, discoveredAt, specs, existingIds}`，导入接口接受 `{ids: []}`（最多 200 个）并返回 `{created, skipped[]}`。导入有两条硬约束：**服务端重新执行 `Discover` 而不是相信前端提交的规格**，避免伪造总量；**导入的资源不写 `sourceId`**，容量数字仍必须来自指标绑定，发现只补齐“资源从哪来”。
+发现接口返回 `{sourceId, discoveredAt, specs, existingIds, existingExternalIds}`：`existingIds` 是已占用的本地 ID，`existingExternalIds` 是已对账过的上游身份，前端据此区分“新增 / 将更新 / ID 冲突”。导入接口接受 `{ids: []}`（最多 500 个）并返回 `{created, updated, skipped[]}`。
+
+导入有三条硬约束：**服务端重新执行 `Discover` 而不是相信前端提交的规格**，避免伪造总量；**身份按 `externalId` 对账**，上游改名更新同一行，本地 ID 被异主资源占用时拒绝覆盖并返回 `skipped[].reason`；**导入的资源不写 `sourceId`**，容量数字仍必须来自指标绑定，发现只补齐“资源从哪来”。
 
 ## 资源目录与设置
 

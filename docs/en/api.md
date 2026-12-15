@@ -123,8 +123,8 @@ Approval and rejection require `reviews:approve`, currently granted to `admin` o
 | GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | read / update / delete |
 | POST | `/api/connections/test` | `sources:manage` | test unsaved config |
 | POST | `/api/connections/{id}/test` | `sources:manage` | test a saved source |
-| GET | `/api/connections/{id}/discover` | `view` | list upstream resource candidates |
-| POST | `/api/connections/{id}/import` | `resources:manage` | write selected candidates into the catalog |
+| GET | `/api/connections/{id}/discover` | `view` | list upstream resource candidates (Kubernetes or generic inventory) |
+| POST | `/api/connections/{id}/import` | `resources:manage` | reconcile selected candidates by `externalId` |
 | POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 | GET/POST | `/api/resource-specs` | `view` / `resources:manage` | resource catalog |
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
@@ -135,7 +135,9 @@ Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `
 
 Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
 
-Discovery returns `{sourceId, discoveredAt, specs, existingIds}`; import takes `{ids: []}` (max 200) and returns `{created, skipped[]}`. Two rules are deliberate: the server **re-runs `Discover` instead of trusting the submitted specs**, so a client cannot invent capacity, and imported resources keep `sourceId` empty, so usage still has to come from a metrics binding.
+Discovery returns `{sourceId, discoveredAt, specs, existingIds, existingExternalIds}`: `existingIds` are occupied local IDs, `existingExternalIds` are upstream identities already reconciled, which lets the UI separate new rows from updates and ID conflicts. Import takes `{ids: []}` (max 500) and returns `{created, updated, skipped[]}`.
+
+Three rules are deliberate: the server **re-runs `Discover` instead of trusting the submitted specs**, so a client cannot invent capacity; **identity is reconciled by `externalId`**, so a rename updates the same row and a local ID owned by a different upstream identity is rejected with `skipped[].reason`; and imported resources keep `sourceId` empty, so usage still has to come from a metrics binding.
 
 ## Users and audit
 

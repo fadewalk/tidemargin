@@ -263,6 +263,7 @@ func (k *Kubernetes) specFrom(ns k8sNamespace, quotas []k8sQuota, quotaErr error
 
 	return model.ResourceSpec{
 		ID:           id,
+		ExternalID:   k.id + ":namespace:" + name,
 		Name:         name,
 		Domain:       string(model.DomainK8s),
 		Type:         "namespace",

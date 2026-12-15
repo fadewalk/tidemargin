@@ -24,7 +24,7 @@ type InventoryConnector interface {
 }
 ```
 
-`InventoryConnector` is implemented by the Kubernetes adapter today; CMDB and cloud discovery will use the same seam.
+`InventoryConnector` is implemented by the Kubernetes adapter and the generic HTTP inventory adapter; cloud discovery will use the same seam.
 
 Rules:
 
@@ -55,10 +55,22 @@ The database never stores the credential values.
 | VictoriaMetrics | metrics (Prometheus-compatible API) | available |
 | Kubernetes API | inventory (namespaces + quotas) | available, discovery only |
 | kube-state-metrics | metrics | planned |
-| CMDB (BlueKing / NetBox / custom) | ownership + inventory | planned |
+| CMDB / inventory (any REST/JSON) | inventory + ownership | available (beta), declarative mapping |
 | Cloud monitoring (CloudWatch / Azure / GCP / Alibaba Cloud) | metrics | planned |
 | MySQL / Redis / Ceph exporters | metrics | planned, reuse existing exporters |
 | ITSM / change systems | review execution result | planned |
+
+## Generic inventory / CMDB: mapping, not adapters
+
+The `http-inventory` connector targets any CMDB or asset system that can return a JSON list. It contains no vendor code: endpoint, paging, identity and capacity fields, and ownership paths are all declared by the operator. BlueKing, NetBox and in-house platforms are just different configurations of the same mapping.
+
+Three rules matter:
+
+- **`externalId` is identity.** A rename updates the same row; a local ID owned by a different upstream identity is rejected, never overwritten.
+- **Allocated is not used.** CMDB allocation is display-only; water level still comes from metrics.
+- **No vendor plugins.** Signing, non-JSON protocols and nested expansion wait for a real second need.
+
+See [CMDB and inventory sources](/en/cmdb-integration) for the full field reference, reconciliation matrix and operating rules.
 
 ## Relationship to Gengfu / KeepHQ
 

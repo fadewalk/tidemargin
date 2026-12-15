@@ -15,16 +15,19 @@ import (
 )
 
 // discoverMaxImport bounds one import request. Discovery itself is capped at
-// 500 namespaces, so a larger selection is a client bug, not a bigger cluster.
-const discoverMaxImport = 200
+// 500 objects per source, so a larger selection is a client bug.
+const discoverMaxImport = 500
 
 type discoverResponse struct {
 	SourceID     string               `json:"sourceId"`
 	DiscoveredAt string               `json:"discoveredAt"`
 	Specs        []model.ResourceSpec `json:"specs"`
-	// Existing lists candidates already present in the catalog so the UI can
-	// disable them before the operator wastes a click.
-	Existing []string `json:"existingIds"`
+	// Existing lists local IDs already present; ExistingExternal lists the
+	// upstream identities that are already reconciled. The UI needs both: an
+	// external match means "import will update", an ID-only match means
+	// "another resource already owns this ID".
+	Existing         []string `json:"existingIds"`
+	ExistingExternal []string `json:"existingExternalIds"`
 }
 
 type importSkip struct {
@@ -34,6 +37,7 @@ type importSkip struct {
 
 type importResponse struct {
 	Created []model.ResourceSpec `json:"created"`
+	Updated []model.ResourceSpec `json:"updated"`
 	Skipped []importSkip         `json:"skipped"`
 }
 
@@ -59,22 +63,32 @@ func (s *Server) discoverConnection(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	existingIDs := make([]string, 0, len(existing))
+	ids := make([]string, 0, len(existing))
+	externals := make([]string, 0, len(existing))
 	for _, spec := range existing {
-		existingIDs = append(existingIDs, spec.ID)
+		ids = append(ids, spec.ID)
+		if spec.ExternalID != "" {
+			externals = append(externals, spec.ExternalID)
+		}
 	}
-	sort.Strings(existingIDs)
+	sort.Strings(ids)
+	sort.Strings(externals)
 	writeJSON(w, http.StatusOK, discoverResponse{
-		SourceID:     src.ID,
-		DiscoveredAt: time.Now().UTC().Format(time.RFC3339),
-		Specs:        specs,
-		Existing:     existingIDs,
+		SourceID:         src.ID,
+		DiscoveredAt:     time.Now().UTC().Format(time.RFC3339),
+		Specs:            specs,
+		Existing:         ids,
+		ExistingExternal: externals,
 	})
 }
 
-// importDiscovered re-runs discovery and writes only the selected candidates.
-// Re-reading upstream (instead of trusting the posted specs) keeps the catalog
-// honest: a client cannot invent capacity numbers through this endpoint.
+// importDiscovered re-runs discovery and reconciles only the selected
+// candidates. Re-reading upstream (instead of trusting the posted specs) keeps
+// the catalog honest: a client cannot invent capacity numbers here.
+//
+// Identity is the upstream ExternalID, not the local ID. A renamed object
+// therefore updates its existing row; a different object that happens to slug
+// to an occupied local ID is rejected instead of overwriting it.
 func (s *Server) importDiscovered(w http.ResponseWriter, r *http.Request) {
 	if !s.managedRequired(w) {
 		return
@@ -100,7 +114,7 @@ func (s *Server) importDiscovered(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(selected) > discoverMaxImport {
-		writeError(w, http.StatusBadRequest, "一次最多导入 200 个资源")
+		writeError(w, http.StatusBadRequest, "一次最多导入 500 个资源")
 		return
 	}
 
@@ -108,7 +122,7 @@ func (s *Server) importDiscovered(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	specs, err := conn.Discover(ctx)
 	if err != nil {
@@ -120,43 +134,155 @@ func (s *Server) importDiscovered(w http.ResponseWriter, r *http.Request) {
 		byID[spec.ID] = spec
 	}
 
-	out := importResponse{Created: []model.ResourceSpec{}, Skipped: []importSkip{}}
+	out := importResponse{Created: []model.ResourceSpec{}, Updated: []model.ResourceSpec{}, Skipped: []importSkip{}}
 	for _, id := range selected {
 		spec, ok := byID[id]
 		if !ok {
 			out.Skipped = append(out.Skipped, importSkip{ID: id, Reason: "上游已不存在该资源"})
 			continue
 		}
-		if _, err := s.store.GetResourceSpec(r.Context(), id); err == nil {
-			out.Skipped = append(out.Skipped, importSkip{ID: id, Reason: "资源 ID 已存在"})
-			continue
-		} else if !errors.Is(err, store.ErrNotFound) {
-			writeStoreError(w, err)
-			return
-		}
-		// Origin is informational: the capacity numbers still have to come from
-		// a metrics binding, so sourceId stays empty on purpose.
-		spec.SourceID = ""
-		spec.Tags = append(spec.Tags, "origin:"+src.ID)
-		saved, err := s.store.UpsertResourceSpec(r.Context(), spec)
+		saved, action, reason, err := s.reconcileDiscovered(r.Context(), src, spec)
 		if err != nil {
 			writeStoreError(w, err)
 			return
 		}
-		out.Created = append(out.Created, saved)
-	}
-
-	if len(out.Created) > 0 {
-		if err := s.reload(); err != nil {
-			writeError(w, http.StatusInternalServerError, "资源已导入，但刷新缓存失败："+err.Error())
-			return
+		switch action {
+		case "created":
+			out.Created = append(out.Created, saved)
+		case "updated":
+			out.Updated = append(out.Updated, saved)
+		default:
+			out.Skipped = append(out.Skipped, importSkip{ID: id, Reason: reason})
 		}
 	}
-	if len(out.Created) > 0 {
+
+	if len(out.Created)+len(out.Updated) > 0 {
+		if err := s.reload(); err != nil {
+			writeError(w, http.StatusInternalServerError, "资源已写入，但刷新缓存失败："+err.Error())
+			return
+		}
 		s.appendAudit(r, "resources.import", src.ID,
-			"从 "+src.Name+" 导入 "+strconv.Itoa(len(out.Created))+" 个资源，跳过 "+strconv.Itoa(len(out.Skipped))+" 个")
+			"从 "+src.Name+" 导入 "+strconv.Itoa(len(out.Created))+" 个、更新 "+strconv.Itoa(len(out.Updated))+" 个、跳过 "+strconv.Itoa(len(out.Skipped))+" 个")
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// reconcileDiscovered upserts one upstream object. It returns the stored spec,
+// an action (created/updated/skipped) and, for skips, a reason.
+func (s *Server) reconcileDiscovered(ctx context.Context, src model.SourceConfig, spec model.ResourceSpec) (model.ResourceSpec, string, string, error) {
+	externalID := strings.TrimSpace(spec.ExternalID)
+
+	var existing model.ResourceSpec
+	found := false
+	if externalID != "" {
+		got, err := s.store.GetResourceSpecByExternalID(ctx, externalID)
+		switch {
+		case err == nil:
+			existing, found = got, true
+		case !errors.Is(err, store.ErrNotFound):
+			return model.ResourceSpec{}, "", "", err
+		}
+	}
+	if !found {
+		got, err := s.store.GetResourceSpec(ctx, spec.ID)
+		switch {
+		case err == nil:
+			// The local ID is taken. It is the same object only when the row has
+			// no upstream identity yet (a pre-v0.12 import or a manual entry the
+			// operator wants to adopt) or already carries this exact identity.
+			if got.ExternalID != "" && got.ExternalID != externalID {
+				return model.ResourceSpec{}, "skipped",
+					"资源 ID " + spec.ID + " 已被另一条资源占用（外部身份 " + got.ExternalID + "）", nil
+			}
+			existing, found = got, true
+		case !errors.Is(err, store.ErrNotFound):
+			return model.ResourceSpec{}, "", "", err
+		}
+	}
+
+	// Capacity numbers still have to come from a metrics binding, so discovery
+	// never writes sourceId/query. The origin tag keeps provenance visible.
+	incoming := spec
+	incoming.SourceID = ""
+	incoming.Tags = appendUnique(incoming.Tags, "origin:"+src.ID)
+
+	if !found {
+		if incoming.ID == "" {
+			incoming.ID = slugID(incoming.Name, "res")
+		}
+		saved, err := s.store.UpsertResourceSpec(ctx, incoming)
+		if err != nil {
+			return model.ResourceSpec{}, "", "", err
+		}
+		return saved, "created", "", nil
+	}
+
+	merged := mergeDiscovered(existing, incoming)
+	if sameResourceSpec(existing, merged) {
+		return existing, "skipped", "已是最新，无需更新", nil
+	}
+	saved, err := s.store.UpsertResourceSpec(ctx, merged)
+	if err != nil {
+		return model.ResourceSpec{}, "", "", err
+	}
+	return saved, "updated", "", nil
+}
+
+// mergeDiscovered keeps what the operator owns (local ID, metrics binding,
+// thresholds) and refreshes what the upstream system is authoritative about
+// (name, ownership, totals).
+func mergeDiscovered(existing, incoming model.ResourceSpec) model.ResourceSpec {
+	merged := existing
+	merged.Name = incoming.Name
+	merged.Domain = incoming.Domain
+	merged.Type = incoming.Type
+	merged.Org = incoming.Org
+	merged.Owner = incoming.Owner
+	merged.Total = incoming.Total
+	merged.Allocated = incoming.Allocated
+	merged.Unit = incoming.Unit
+	merged.Tags = appendUnique(existing.Tags, incoming.Tags...)
+	if merged.ExternalID == "" {
+		merged.ExternalID = incoming.ExternalID
+	}
+	return merged
+}
+
+// sameResourceSpec compares only the fields discovery may change, so a repeated
+// import reports "already up to date" instead of a fake update count.
+func sameResourceSpec(a, b model.ResourceSpec) bool {
+	if a.Name != b.Name || a.Domain != b.Domain || a.Type != b.Type || a.Owner != b.Owner {
+		return false
+	}
+	if a.Org != b.Org || a.Total != b.Total || a.Allocated != b.Allocated || a.Unit != b.Unit {
+		return false
+	}
+	if a.ExternalID != b.ExternalID {
+		return false
+	}
+	if len(a.Tags) != len(b.Tags) {
+		return false
+	}
+	for i := range a.Tags {
+		if a.Tags[i] != b.Tags[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func appendUnique(base []string, extra ...string) []string {
+	seen := make(map[string]bool, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, item := range append(append([]string{}, base...), extra...) {
+		item = strings.TrimSpace(item)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	return out
 }
 
 // inventoryConnector resolves a stored connection and asserts the discovery

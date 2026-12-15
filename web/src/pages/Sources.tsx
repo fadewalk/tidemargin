@@ -252,7 +252,7 @@ export function Sources() {
           {connectors.map((connector) => (
             <section className={`catalog-card ${connector.status}`} key={connector.kind}>
               <div className="catalog-head">
-                <div className={`source-icon ${connector.status === "stable" ? "ok" : connector.status}`}>
+                <div className={`source-icon ${connector.status !== "planned" ? "ok" : connector.status}`}>
                   <ConnectorIcon kind={connector.kind} size={17} />
                 </div>
                 <div>
@@ -283,11 +283,11 @@ export function Sources() {
               )}
               <div className="catalog-foot">
                 <span className="small muted-2">{connector.configFields.length} 个配置字段</span>
-                {connector.status === "stable" && canManage ? (
+                {connector.status !== "planned" && canManage ? (
                   <button className="btn btn-ghost btn-sm" onClick={() => openCreate(connector.kind)}>
                     接入 <ArrowUpRight size={13} />
                   </button>
-                ) : connector.status === "stable" ? (
+                ) : connector.status !== "planned" ? (
                   <span className="small muted-2">只读</span>
                 ) : (
                   <span className="small muted-2"><CircleDashed size={12} /> 尚未实现</span>

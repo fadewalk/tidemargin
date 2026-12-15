@@ -181,7 +181,7 @@ draft ──submit──> pending ──approve──> approved ──execute─
 | 类型 | 用途 | 关键字段 |
 |---|---|---|
 | `SourceConfig` | 一个可编辑的数据源 | id / name / kind / url / usernameEnv / passwordEnv / timeout / options / enabled |
-| `ResourceSpec` | 一个可编辑的资源目录项 | id / name / domain / type / org / owner / total / allocated / unit / tags / threshold / safetyMargin / sourceId / query / window / step |
+| `ResourceSpec` | 一个可编辑的资源目录项 | id / externalId / name / domain / type / org / owner / total / allocated / unit / tags / threshold / safetyMargin / sourceId / query / window / step |
 | `Settings` | 实例级偏好 | orgName / refreshSeconds / defaultTheme / retentionDays / defaultHeadroomDays / snapshotHour / reportHour / weeklyReportEnabled / reportWebhookEnv / reportWebhookKind |
 
 `SourceConfig.options` 保存连接器专属字段（如 cluster、region、tokenEnv），稳定字段仍保留独立列，便于列表和健康检查。密钥只保存环境变量名，不保存明文。
