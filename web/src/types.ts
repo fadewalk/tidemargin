@@ -332,6 +332,23 @@ export interface ReportArchiveMeta {
   deliveryMessage?: string;
 }
 
+export interface DiscoverResponse {
+  sourceId: string;
+  discoveredAt: string;
+  specs: ResourceSpec[];
+  existingIds: string[];
+}
+
+export interface ImportSkip {
+  id: string;
+  reason: string;
+}
+
+export interface ImportResponse {
+  created: ResourceSpec[];
+  skipped: ImportSkip[];
+}
+
 export interface BuildInfo {
   status: "ok" | "degraded" | string;
   version: string;

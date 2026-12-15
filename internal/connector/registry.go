@@ -230,16 +230,21 @@ func DefaultRegistry() *Registry {
 	mustRegister(prometheusDescriptor("prometheus", "Prometheus", "Prometheus / Thanos / Mimir 兼容的指标端点"), NewPrometheusFromSource)
 	mustRegister(prometheusDescriptor("victoriametrics", "VictoriaMetrics", "单机或集群版 VictoriaMetrics 指标端点"), NewPrometheusFromSource)
 	mustRegister(Descriptor{
-		Kind: "kubernetes", Name: "Kubernetes", Vendor: "CNCF", Status: "planned",
-		Description:  "从 Kubernetes API / kube-state-metrics 发现命名空间、工作负载与 requests/limits。",
-		Capabilities: []Capability{CapabilityInventory, CapabilityMetrics},
+		Kind: "kubernetes", Name: "Kubernetes", Vendor: "CNCF", Status: "stable",
+		Description:  "读取 Kubernetes API，把命名空间与 ResourceQuota 变成容量候选；只做资源发现，不采集使用率。",
+		Capabilities: []Capability{CapabilityInventory},
 		ConfigFields: []ConfigField{
-			{Key: "url", Label: "API 地址", Type: FieldURL, Required: true, Placeholder: "https://kubernetes.default.svc"},
-			{Key: "tokenEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "KUBE_TOKEN", Help: "只保存变量名，不保存令牌。"},
-			{Key: "cluster", Label: "集群标识", Type: FieldText, Placeholder: "prod-sh-01"},
+			{Key: "url", Label: "API 地址", Type: FieldURL, Required: true, Placeholder: "https://kubernetes.default.svc", Help: "集群内可用 https://kubernetes.default.svc。"},
+			{Key: "passwordEnv", Label: "Token 环境变量", Type: FieldText, Placeholder: "KUBE_TOKEN", Secret: true, Help: "只保存变量名，令牌由进程环境注入；留空则读 ServiceAccount。"},
+			{Key: "cluster", Label: "集群标识", Type: FieldText, Placeholder: "prod-sh-01", Help: "多集群时用于区分资源 ID 与归属。"},
+			{Key: "insecure", Label: "跳过 TLS 校验", Type: FieldToggle, Default: "false", Help: "仅实验环境使用。"},
+			{Key: "timeout", Label: "请求超时", Type: FieldText, Default: "10s", Placeholder: "10s"},
 		},
-		Scopes: []Scope{{Name: "list", Label: "list/watch", Description: "读取命名空间、工作负载与资源配额", Required: true}},
-	}, nil)
+		Scopes: []Scope{
+			{Name: "namespaces:list", Label: "命名空间列表", Description: "读取 /api/v1/namespaces", Required: true},
+			{Name: "resourcequotas:list", Label: "资源配额", Description: "读取每个命名空间的 ResourceQuota", Required: true},
+		},
+	}, NewKubernetesFromSource)
 	mustRegister(Descriptor{
 		Kind: "cmdb", Name: "CMDB", Vendor: "BlueKing / NetBox", Status: "planned",
 		Description:  "补充资源目录、归属、负责人和生命周期，不重复造 CMDB。",

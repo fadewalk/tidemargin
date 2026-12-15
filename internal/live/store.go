@@ -66,12 +66,20 @@ func loadFromStore(st *store.Store, reg *connector.Registry) (SnapshotSpec, erro
 			Capabilities: capabilities,
 		}
 		conn, buildErr := reg.Build(sc)
-		if buildErr != nil {
+		switch {
+		case buildErr != nil:
 			s.BuildErr = buildErr
-		} else if metrics, ok := conn.(connector.MetricsConnector); ok {
-			s.Conn = metrics
-		} else {
-			s.BuildErr = fmt.Errorf("connector %s does not implement metrics queries", sc.ID)
+		default:
+			s.Connector = conn
+			if metrics, ok := conn.(connector.MetricsConnector); ok {
+				s.Conn = metrics
+			} else if _, ok := conn.(connector.InventoryConnector); ok {
+				// Discovery-only sources are healthy on their own terms; they
+				// simply have no series to contribute.
+				s.InventoryOnly = true
+			} else {
+				s.BuildErr = fmt.Errorf("connector %s implements neither metrics nor inventory queries", sc.ID)
+			}
 		}
 		ordered = append(ordered, s)
 		byID[sc.ID] = s

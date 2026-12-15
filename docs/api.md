@@ -150,9 +150,13 @@ draft ──submit──> pending ──approve──> approved ──execute─
 | GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | 详情 / 更新 / 删除 |
 | POST | `/api/connections/test` | `sources:manage` | 使用未保存配置测试 |
 | POST | `/api/connections/{id}/test` | `sources:manage` | 测试已保存连接 |
+| GET | `/api/connections/{id}/discover` | `view` | 读取上游资源候选（K8s 命名空间 + ResourceQuota） |
+| POST | `/api/connections/{id}/import` | `resources:manage` | 把选中的候选写入资源目录（服务端重新发现后写入） |
 | POST | `/api/admin/reload` | `sources:manage` | 手动重建 Provider 缓存 |
 
 密钥不通过 API 写入。连接配置只保存环境变量名（如 `usernameEnv` / `passwordEnv`），实际值由部署环境注入。
+
+发现接口返回 `{sourceId, discoveredAt, specs, existingIds}`，导入接口接受 `{ids: []}`（最多 200 个）并返回 `{created, skipped[]}`。导入有两条硬约束：**服务端重新执行 `Discover` 而不是相信前端提交的规格**，避免伪造总量；**导入的资源不写 `sourceId`**，容量数字仍必须来自指标绑定，发现只补齐“资源从哪来”。
 
 ## 资源目录与设置
 

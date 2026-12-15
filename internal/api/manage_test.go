@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.10.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.11.0" {
 		t.Fatalf("health = %+v", health)
 	}
 
@@ -153,7 +153,13 @@ func TestManagedAPI(t *testing.T) {
 
 	var connectors []connector.Descriptor
 	doJSON(t, srv.URL+"/api/connectors", http.MethodGet, nil, http.StatusOK, &connectors)
-	if len(connectors) < 5 || connectors[0].Kind != "prometheus" {
+	byKind := map[string]connector.Descriptor{}
+	for _, c := range connectors {
+		byKind[c.Kind] = c
+	}
+	if len(connectors) < 5 || byKind["prometheus"].Status != "stable" ||
+		byKind["victoriametrics"].Status != "stable" || byKind["kubernetes"].Status != "stable" ||
+		byKind["cmdb"].Status != "planned" {
 		t.Fatalf("connectors = %+v", connectors)
 	}
 

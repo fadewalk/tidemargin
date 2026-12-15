@@ -34,8 +34,12 @@ type Source struct {
 	URL          string
 	Capabilities []string
 	Conn         connector.MetricsConnector
-	BuildErr     error
-	Bindings     []Binding
+	// Connector keeps the full adapter so inventory-only sources can still be
+	// health-checked even though they cannot answer range queries.
+	Connector     connector.Connector
+	InventoryOnly bool
+	BuildErr      error
+	Bindings      []Binding
 }
 
 // SnapshotSink is the narrow persistence seam used by the collector. It is
@@ -97,14 +101,19 @@ func NewWithSources(base []model.Resource, reviews []model.Review, sources []Sou
 	}
 	clean := make([]Source, 0, len(sources))
 	for _, s := range sources {
-		if s.Conn == nil {
+		if s.Conn == nil && s.Connector == nil && s.BuildErr == nil {
 			continue
 		}
 		if s.Name == "" {
 			s.Name = s.ID
 		}
 		if s.Kind == "" {
-			s.Kind = s.Conn.Kind()
+			switch {
+			case s.Conn != nil:
+				s.Kind = s.Conn.Kind()
+			case s.Connector != nil:
+				s.Kind = s.Connector.Kind()
+			}
 		}
 		bindings := make([]Binding, 0, len(s.Bindings))
 		for _, b := range s.Bindings {
@@ -206,14 +215,19 @@ func (p *Provider) SetInventoryDescriptor(id, name, note string) {
 func (p *Provider) applySpec(spec SnapshotSpec) {
 	clean := make([]Source, 0, len(spec.Sources))
 	for _, s := range spec.Sources {
-		if s.Conn == nil && s.BuildErr == nil {
+		if s.Conn == nil && s.Connector == nil && s.BuildErr == nil {
 			continue
 		}
 		if s.Name == "" {
 			s.Name = s.ID
 		}
-		if s.Kind == "" && s.Conn != nil {
-			s.Kind = s.Conn.Kind()
+		if s.Kind == "" {
+			switch {
+			case s.Conn != nil:
+				s.Kind = s.Conn.Kind()
+			case s.Connector != nil:
+				s.Kind = s.Connector.Kind()
+			}
 		}
 		bindings := make([]Binding, 0, len(s.Bindings))
 		for _, b := range s.Bindings {
@@ -374,6 +388,24 @@ func (p *Provider) collect(ctx context.Context) model.Dataset {
 		}
 		var okCount, failCount int
 		var firstErr error
+		if src.InventoryOnly {
+			// An inventory adapter answers "what exists", never "how busy".
+			// Reporting it as a failing metrics source would be a lie in the
+			// other direction, so it gets its own role and its own health probe.
+			ds.Role = "inventory"
+			ds.Resources = countOrigin(resources, src.ID)
+			probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			healthErr := src.Connector.Health(probeCtx)
+			cancel()
+			if healthErr != nil {
+				ds.Status = "error"
+				ds.Note = "连接不可达：" + healthErr.Error()
+			} else {
+				ds.Note = "清单连接：提供资源发现与配额上限，不提供指标序列"
+			}
+			sources = append(sources, ds)
+			continue
+		}
 		if src.BuildErr != nil {
 			firstErr = src.BuildErr
 			failCount = len(src.Bindings)
@@ -626,6 +658,22 @@ func recomputeFromSeries(r model.Resource) model.Resource {
 		r.HeadroomDays = 0
 	}
 	return r
+}
+
+// countOrigin counts the resources a discovery source has contributed, so an
+// inventory connection reports its real footprint instead of zero.
+func countOrigin(resources []model.Resource, sourceID string) int {
+	tag := "origin:" + sourceID
+	n := 0
+	for _, r := range resources {
+		for _, t := range r.Tags {
+			if t == tag {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 func inventoryCount(resources []model.Resource) int {

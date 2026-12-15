@@ -115,13 +115,51 @@ Prometheus 的 range query 在 `start + n*step` 处求值，并带 5 分钟 look
 
 所以连接器会把 `start` 向下、`end` 向下对齐到 step 边界，并在测试里固定这个行为。这不是 Prometheus 的 bug，而是调用方必须遵守的求值语义。
 
+## Kubernetes：只做资源发现，不伪装成指标
+
+`kubernetes` 连接器实现 `InventoryConnector`，它回答“有哪些命名空间、各自被允许用多少”，不回答“现在用了多少”。这个边界是有意的：metrics-server 只有瞬时值，没有 30 天历史，用它算 P95 会得到一个看似精确、实际无法复核的数字。
+
+配置项：
+
+| 字段 | 说明 |
+|---|---|
+| `url` | API Server 地址；集群内可留空，默认 `https://kubernetes.default.svc` |
+| `passwordEnv` | 持有 Bearer Token 的环境变量名；留空则读取 ServiceAccount token |
+| `cluster` | 集群标识，参与资源 ID（`<cluster>-<namespace>`）与归属回退 |
+| `insecure` | 跳过 TLS 校验，仅实验环境 |
+| `timeout` | 单次请求超时，默认 10s |
+
+读取范围只有两个：`namespaces:list` 与 `resourcequotas:list`。`Health` 打 `/version`，能同时证明网络可达与 Token 被接受。
+
+容量天花板的取法：
+
+1. 优先找名为 `tidemargin-capacity` 且带 `requests.cpu` 的配额；
+2. 否则取第一个带 `requests.cpu` 的配额；
+3. 再否则用 `requests.memory` / `limits.memory` 兜底，按 GiB 换算后仍标 GB（容量计算只用比值）；
+4. 完全没有配额时 `total=0` 并打 `no-quota`，**不编造总量**；
+5. 单个命名空间配额读取失败打 `quota-unreadable`；**全部失败时整体报错**，避免把 403 变成“所有命名空间都没配额”的假数据。
+
+归属与域的回退顺序：`tidemargin.io/owner` 标签 → 同名注解 → `owner` 标签 → `team` 标签 → “未标注”；`tidemargin.io/{group,project,env,module}` 决定 `org`，缺失时回退到集群标识与命名空间名。系统命名空间（`kube-system` 等）会被打上 `system` 标签，导入时默认不勾选。
+
+导入流程：
+
+![从 Kubernetes 发现命名空间：多选、配额来源与无配额标记](/screenshots/discovery.png)
+
+```text
+GET  /api/connections/{id}/discover   → 候选规格 + 已存在的 ID
+POST /api/connections/{id}/import     → 服务端重新 Discover，只写入选中的项
+```
+
+导入后的资源保留 `origin:<连接ID>` 标签，但 `sourceId` 为空：它出现在资源水位里，数据质量显示“未接入指标”，水位为 `unknown`，直到有人给它绑定 PromQL。这一步不能省，否则容量页会出现“有总量、没使用率、却看起来像有水位”的资源。
+
 ## 多源路线
 
 | 数据源 | 提供 | 协议/方式 | 状态 |
 |---|---|---|---|
 | SQLite 资源目录 | 资源、归属、阈值、查询绑定 | 内置 | 已接入 |
 | Prometheus / VictoriaMetrics | 指标 | `/api/v1/query_range` | 已接入 |
-| Kubernetes API / kube-state-metrics | 资源目录 + 指标 | API / PromQL | 规划 |
+| Kubernetes API | 资源目录（命名空间 + 配额） | `/api/v1`，只读 | 已接入（发现） |
+| kube-state-metrics | 指标 | PromQL | 规划 |
 | CMDB（蓝鲸 CMDB / NetBox / 自研） | 归属 + 负责人 | REST / CSV | 规划 |
 | 云监控（CloudWatch / Azure Monitor / GCP） | 指标 | 各家 API | 规划 |
 | MySQL / Redis / Ceph exporter | 指标 | Prometheus 协议 | 规划；优先复用现有 exporter |

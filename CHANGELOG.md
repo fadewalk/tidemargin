@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.11.0 — 2026-12-15
+
+这一版补上“资源从哪来”：Kubernetes 可以直接把命名空间与配额发现进资源目录。
+
+### Added
+
+- **Kubernetes 连接器**：读 `/api/v1/namespaces` 与每个命名空间的 `ResourceQuota`，把命名空间变成容量候选。容量上限优先取 `tidemargin-capacity` 的 `requests.cpu`，其次任意 `requests.cpu`，再退到 `requests.memory`；没有配额就记 `total=0` 与 `no-quota`，不编造总量。
+- **资源发现与批量导入**：`GET /api/connections/{id}/discover` 返回候选与已存在的 ID，`POST /api/connections/{id}/import` 写入选中项。服务端重新执行发现而不是相信前端提交的规格，导入的资源保留 `origin:<连接>` 标签但 `sourceId` 为空。
+- 前端“发现资源”抽屉：多选、已导入禁用、显示归属与配额来源、无配额与系统命名空间标记、导入结果汇总。
+- 资源列表显示“发现自 <数据源>”，未绑定指标的未知水位改为中性虚线轨道，不再画成有读数的彩色条。
+- 新增测试：配额映射（含内存兜底与无配额）、全部配额读取失败即报错、发现→导入→重复导入幂等、指标源拒绝发现、清单连接健康但无序列。
+
+### Fixed
+
+- **清单连接被当成坏掉的指标源**：只提供发现的连接曾被标成 `error` 并显示“does not implement metrics queries”。现在按能力分流为 `inventory`，用 `Health` 判定状态，覆盖资源数按 `origin` 标签统计。
+- **`.error` 类名冲突**：页面级错误块的内边距污染了状态点，数据源卡片里的红点被撑成 40×96 的色块。
+- 英文 API 文档里 `POST /api/admin/reload` 一行错位到段落之后。
+
 ## v0.10.0 — 2026-12-15
 
 这一版不加新页面，只让已有的数字变得可信。

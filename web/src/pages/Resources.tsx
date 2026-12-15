@@ -78,6 +78,15 @@ export function Resources() {
     return map;
   }, [connections]);
 
+  // Discovered resources keep an origin tag instead of a metrics binding, so
+  // the table can say which system they were imported from.
+  const originOf = useCallback((resource: Resource) => {
+    const tag = resource.tags.find((item) => item.startsWith("origin:"));
+    if (!tag) return "";
+    const id = tag.slice("origin:".length);
+    return sourceName.get(id) ?? id;
+  }, [sourceName]);
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return rows.filter((resource) => {
@@ -228,6 +237,7 @@ export function Resources() {
                       <Badge tone={resource.sourceKind === "inventory" || resource.sourceKind === "disabled" ? "neutral" : "accent"} subtle>
                         {sourceName.get(resource.sourceId) ?? (resource.sourceKind === "inventory" ? "资源目录" : resource.sourceId || "未绑定")}
                       </Badge>
+                      {originOf(resource) && <div className="cell-sub">发现自 {originOf(resource)}</div>}
                     </td>
                     <td className="muted">{resource.owner || "—"}</td>
                     <td><QualityText quality={resource.dataQuality} /></td>

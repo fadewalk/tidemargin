@@ -91,7 +91,10 @@ func (s *Server) runtimeSource(r *http.Request, id string) model.DataSource {
 
 func (s *Server) sourceView(id string, cfg model.SourceConfig, runtime model.DataSource, managed bool) sourceView {
 	if runtime.ID == "" {
-		runtime = model.DataSource{ID: id, Name: cfg.Name, Kind: cfg.Kind, URL: cfg.URL, Role: "metrics"}
+		// No runtime entry yet (disabled source, or a cold cache). Describe the
+		// connection by what its adapter can actually do instead of assuming
+		// every connector speaks PromQL.
+		runtime = model.DataSource{ID: id, Name: cfg.Name, Kind: cfg.Kind, URL: cfg.URL, Role: s.roleForKind(cfg.Kind)}
 	}
 	if !cfg.Enabled && managed {
 		runtime.Status = "disabled"
@@ -116,6 +119,32 @@ func (s *Server) sourceView(id string, cfg model.SourceConfig, runtime model.Dat
 	return sourceView{
 		DataSource: runtime, Enabled: cfg.Enabled, Capabilities: capabilities,
 		Config: cfg, Managed: managed,
+	}
+}
+
+// roleForKind maps registry capabilities onto the single role a connection can
+// play in the dataset: range queries, inventory discovery, or both.
+func (s *Server) roleForKind(kind string) string {
+	d, ok := s.registry.Get(kind)
+	if !ok {
+		return "metrics"
+	}
+	var metrics, inventory bool
+	for _, c := range d.Capabilities {
+		switch string(c) {
+		case "metrics":
+			metrics = true
+		case "inventory":
+			inventory = true
+		}
+	}
+	switch {
+	case inventory && !metrics:
+		return "inventory"
+	case inventory:
+		return "metrics+inventory"
+	default:
+		return "metrics"
 	}
 }
 

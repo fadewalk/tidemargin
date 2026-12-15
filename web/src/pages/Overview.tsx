@@ -40,7 +40,7 @@ export function Overview() {
     api.overview().then(setData).catch((e) => setError(String(e)));
   }, []);
 
-  if (error) return <div className="error">加载失败：{error}</div>;
+  if (error) return <div className="state-message error">加载失败：{error}</div>;
   if (!data) return <div className="loading">正在计算水位…</div>;
 
   const k = data.kpis;

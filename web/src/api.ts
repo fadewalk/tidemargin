@@ -3,6 +3,8 @@ import type {
   AuthStatus,
   BuildInfo,
   ConnectorDescriptor,
+  DiscoverResponse,
+  ImportResponse,
   DataSource,
   HealthReport,
   Overview,
@@ -102,6 +104,10 @@ export const api = {
   testConnection: (body: SourceConfig) => send<HealthReport>("/api/connections/test", "POST", body),
   testStoredConnection: (id: string) =>
     send<HealthReport>(`/api/connections/${encodeURIComponent(id)}/test`, "POST"),
+  discoverConnection: (id: string) =>
+    get<DiscoverResponse>(`/api/connections/${encodeURIComponent(id)}/discover`),
+  importDiscovered: (id: string, ids: string[]) =>
+    send<ImportResponse>(`/api/connections/${encodeURIComponent(id)}/import`, "POST", { ids }),
 
   resourceSpecs: () => get<ResourceSpec[]>("/api/resource-specs"),
   resourceSpec: (id: string) => get<ResourceSpec>(`/api/resource-specs/${encodeURIComponent(id)}`),

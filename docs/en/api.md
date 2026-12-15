@@ -123,15 +123,19 @@ Approval and rejection require `reviews:approve`, currently granted to `admin` o
 | GET/PUT/DELETE | `/api/connections/{id}` | `sources:manage` | read / update / delete |
 | POST | `/api/connections/test` | `sources:manage` | test unsaved config |
 | POST | `/api/connections/{id}/test` | `sources:manage` | test a saved source |
+| GET | `/api/connections/{id}/discover` | `view` | list upstream resource candidates |
+| POST | `/api/connections/{id}/import` | `resources:manage` | write selected candidates into the catalog |
+| POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 | GET/POST | `/api/resource-specs` | `view` / `resources:manage` | resource catalog |
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
 | GET | `/api/settings` | `view` | instance settings |
 | PUT | `/api/settings` | `settings:manage` | update settings |
 
 Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv` and `reportWebhookKind`. Schedule changes take effect on the next tick without a restart.
-| POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 
 Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
+
+Discovery returns `{sourceId, discoveredAt, specs, existingIds}`; import takes `{ids: []}` (max 200) and returns `{created, skipped[]}`. Two rules are deliberate: the server **re-runs `Discover` instead of trusting the submitted specs**, so a client cannot invent capacity, and imported resources keep `sourceId` empty, so usage still has to come from a metrics binding.
 
 ## Users and audit
 

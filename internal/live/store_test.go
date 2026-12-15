@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fadewalk/tidemargin/internal/config"
+	"github.com/fadewalk/tidemargin/internal/connector"
 	"github.com/fadewalk/tidemargin/internal/model"
 	"github.com/fadewalk/tidemargin/internal/store"
 )
@@ -140,5 +141,67 @@ func TestManagedProviderReloadsSQLiteCatalog(t *testing.T) {
 				t.Fatalf("detached source id = %q", r.SourceID)
 			}
 		}
+	}
+}
+
+// A discovery-only connector feeds the catalog but no series. It must still
+// appear as a healthy source, otherwise the console shows a red card for a
+// cluster that is perfectly reachable.
+func TestInventoryOnlySourceReportsHealthyWithoutSeries(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			_, _ = w.Write([]byte(`{"gitVersion":"v1.29.4"}`))
+		case r.URL.Path == "/api/v1/namespaces":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"checkout","labels":{"owner":"交易平台组"}}}]}`))
+		case r.URL.Path == "/api/v1/namespaces/checkout/resourcequotas":
+			_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"tidemargin-capacity"},
+				"status":{"hard":{"requests.cpu":"16"},"used":{"requests.cpu":"12"}}}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.UpsertSource(context.Background(), model.SourceConfig{
+		ID: "k8s-local", Name: "本地集群", Kind: "kubernetes", URL: upstream.URL,
+		Timeout: "3s", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.UpsertResourceSpec(context.Background(), model.ResourceSpec{
+		ID: "k8s-local-checkout", Name: "checkout", Domain: "k8s", Type: "namespace",
+		Total: 16, Unit: "vCPU", SourceID: "", Tags: []string{"origin:k8s-local"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := NewFromStore(st, connector.DefaultRegistry(), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := p.Snapshot(context.Background())
+	var k8s *model.DataSource
+	for i := range ds.Sources {
+		if ds.Sources[i].ID == "k8s-local" {
+			k8s = &ds.Sources[i]
+		}
+	}
+	if k8s == nil {
+		t.Fatalf("inventory source missing from dataset: %+v", ds.Sources)
+	}
+	if k8s.Role != "inventory" {
+		t.Fatalf("role = %q, want inventory", k8s.Role)
+	}
+	if k8s.Status != "ok" {
+		t.Fatalf("status = %q (%s), want ok", k8s.Status, k8s.Note)
+	}
+	if k8s.Resources != 1 {
+		t.Fatalf("resources = %d, want 1 imported namespace", k8s.Resources)
 	}
 }

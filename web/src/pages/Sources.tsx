@@ -7,6 +7,7 @@ import {
   CircleDashed,
   Database,
   FlaskConical,
+  Radar,
   LockKeyhole,
   Pencil,
   Plus,
@@ -22,6 +23,7 @@ import { useInstance } from "../instance";
 import type { ConnectorDescriptor, SourceView } from "../types";
 import { ConnectorIcon, capabilityLabel, connectorStatusLabel, kindLabel, statusLabel } from "../components/connector-meta";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { DiscoverDrawer } from "../components/DiscoverDrawer";
 import {
   Badge,
   ConfirmDialog,
@@ -44,6 +46,7 @@ export function Sources() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<SourceView | null>(null);
   const [initialKind, setInitialKind] = useState<string | undefined>();
+  const [discovering, setDiscovering] = useState<SourceView | null>(null);
   const [deleting, setDeleting] = useState<SourceView | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [testingId, setTestingId] = useState("");
@@ -210,6 +213,11 @@ export function Sources() {
                           {testingId === source.config.id ? <RefreshCw size={13} className="spin" /> : <FlaskConical size={13} />}
                           测试
                         </button>
+                        {source.capabilities.includes("inventory") && (
+                          <button className="btn btn-ghost btn-sm" onClick={() => setDiscovering(source)}>
+                            <Radar size={13} /> 发现资源
+                          </button>
+                        )}
                         <button className="btn btn-ghost btn-sm" onClick={() => openEdit(source)}>
                           <Pencil size={13} /> 编辑
                         </button>
@@ -289,6 +297,15 @@ export function Sources() {
           ))}
         </div>
       )}
+
+      <DiscoverDrawer
+        open={Boolean(discovering)}
+        source={discovering}
+        onClose={() => setDiscovering(null)}
+        onImported={async () => {
+          await refresh();
+        }}
+      />
 
       <ConnectionForm
         open={formOpen}

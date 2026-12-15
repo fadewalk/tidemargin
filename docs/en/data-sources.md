@@ -24,7 +24,7 @@ type InventoryConnector interface {
 }
 ```
 
-`InventoryConnector` is reserved for Kubernetes, CMDB and cloud discovery. The stable connectors today implement `MetricsConnector`.
+`InventoryConnector` is implemented by the Kubernetes adapter today; CMDB and cloud discovery will use the same seam.
 
 Rules:
 
@@ -53,7 +53,8 @@ The database never stores the credential values.
 | SQLite resource catalog | resources, ownership, thresholds, query bindings | available |
 | Prometheus | metrics | available, multi-source |
 | VictoriaMetrics | metrics (Prometheus-compatible API) | available |
-| Kubernetes API / kube-state-metrics | inventory + metrics | planned |
+| Kubernetes API | inventory (namespaces + quotas) | available, discovery only |
+| kube-state-metrics | metrics | planned |
 | CMDB (BlueKing / NetBox / custom) | ownership + inventory | planned |
 | Cloud monitoring (CloudWatch / Azure / GCP / Alibaba Cloud) | metrics | planned |
 | MySQL / Redis / Ceph exporters | metrics | planned, reuse existing exporters |
