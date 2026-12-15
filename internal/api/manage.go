@@ -443,7 +443,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body: "+err.Error())
+		writeError(w, http.StatusBadRequest, "请求体格式不正确："+err.Error())
 		return false
 	}
 	return true

@@ -120,3 +120,42 @@ func TestPrometheusHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The last day of a range is usually still in progress. It must be flagged so
+// the slope fit can skip it instead of reading a half day as a collapse.
+func TestPrometheusMarksInProgressDay(t *testing.T) {
+	day0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	day1 := day0.AddDate(0, 0, 1)
+	var body string
+	for h := 0; h < 24; h++ {
+		body += fmt.Sprintf(`[%d,"%.1f"],`, day0.Add(time.Duration(h)*time.Hour).Unix(), float64(h))
+	}
+	for h := 0; h < 6; h++ {
+		body += fmt.Sprintf(`[%d,"%.1f"],`, day1.Add(time.Duration(h)*time.Hour).Unix(), float64(h))
+	}
+	body = body[:len(body)-1]
+	payload := fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"values":[%s]}]}}`, body)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, payload)
+	}))
+	defer srv.Close()
+
+	c := NewPrometheus(PrometheusConfig{ID: "test", URL: srv.URL})
+	res, err := c.QueryRange(context.Background(), RangeQuery{
+		Query: "m", Start: day0, End: day1.Add(5 * time.Hour), Step: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Points) != 2 {
+		t.Fatalf("points = %d, want 2", len(res.Points))
+	}
+	if res.Points[0].Partial {
+		t.Error("full day should not be marked partial")
+	}
+	if !res.Points[1].Partial {
+		t.Error("in-progress day must be marked partial")
+	}
+}

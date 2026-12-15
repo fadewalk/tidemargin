@@ -126,8 +126,8 @@ func markdownReport(report model.Report) string {
 	} else {
 		b.WriteString("| 资源 | 模块 | 水位 | 余量 | 负责人 |\n|---|---|---:|---:|---|\n")
 		for _, res := range report.Risks {
-			fmt.Fprintf(&b, "| %s | %s | %.1f%% | %d 天 | %s |\n",
-				mdCell(res.Name), mdCell(res.Org.Module), res.WaterLevel, res.HeadroomDays, mdCell(res.Owner))
+			fmt.Fprintf(&b, "| %s | %s | %.1f%% | %s | %s |\n",
+				mdCell(res.Name), mdCell(res.Org.Module), res.WaterLevel, mdCell(headroomLabel(res)), mdCell(res.Owner))
 		}
 		b.WriteString("\n")
 	}
@@ -193,8 +193,8 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);color:v
 	} else {
 		b.WriteString(`<table><thead><tr><th>资源</th><th>模块</th><th>水位</th><th>余量</th><th>负责人</th></tr></thead><tbody>`)
 		for _, res := range report.Risks {
-			fmt.Fprintf(&b, `<tr><td><strong>%s</strong></td><td class="muted">%s</td><td class="num risk">%.1f%%</td><td class="num">%d 天</td><td class="muted">%s</td></tr>`,
-				html.EscapeString(res.Name), html.EscapeString(res.Org.Module), res.WaterLevel, res.HeadroomDays, html.EscapeString(res.Owner))
+			fmt.Fprintf(&b, `<tr><td><strong>%s</strong></td><td class="muted">%s</td><td class="num risk">%.1f%%</td><td class="num">%s</td><td class="muted">%s</td></tr>`,
+				html.EscapeString(res.Name), html.EscapeString(res.Org.Module), res.WaterLevel, html.EscapeString(headroomLabel(res)), html.EscapeString(res.Owner))
 		}
 		b.WriteString(`</tbody></table>`)
 	}
@@ -215,6 +215,21 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);color:v
 	b.WriteString(html.EscapeString(report.GeneratedAt))
 	b.WriteString(`</footer></main></body></html>`)
 	return b.String()
+}
+
+// headroomLabel keeps the report honest: a capped cap is not a forecast.
+func headroomLabel(res model.Resource) string {
+	switch res.GrowthTrend {
+	case model.TrendFlat:
+		return "持平"
+	case model.TrendFalling:
+		return "回落"
+	default:
+		if res.HeadroomDays >= 365 {
+			return "> 365 天"
+		}
+		return fmt.Sprintf("%d 天", res.HeadroomDays)
+	}
 }
 
 func mdCell(value string) string {

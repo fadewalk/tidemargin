@@ -241,3 +241,37 @@ func TestProviderPersistsAndMergesSnapshotHistory(t *testing.T) {
 		t.Fatalf("recompute changed the current result: %+v", r)
 	}
 }
+
+// A half-finished "today" bucket has naturally low samples. Fitting it was
+// turning real growth into negative slope, so the tail must be dropped.
+func TestSlopePerDayIgnoresPartialTail(t *testing.T) {
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	var points []model.Point
+	for i := 0; i < 7; i++ {
+		points = append(points, model.Point{
+			Date: base.AddDate(0, 0, i).Format("2006-01-02"),
+			P95:  50 + float64(i)*2,
+		})
+	}
+	rising := slopePerDay(points, 7)
+	if rising < 1.9 || rising > 2.1 {
+		t.Fatalf("full days slope = %v, want ~2", rising)
+	}
+	partial := append(append([]model.Point{}, points...), model.Point{
+		Date: base.AddDate(0, 0, 7).Format("2006-01-02"), P95: 40, Partial: true,
+	})
+	if got := slopePerDay(partial, 7); got < 1.9 || got > 2.1 {
+		t.Fatalf("partial tail slope = %v, want ~2 (tail must be ignored)", got)
+	}
+}
+
+// With only a partial tail left, there is nothing trustworthy to fit.
+func TestSlopePerDayAllPartialMeansFlat(t *testing.T) {
+	points := []model.Point{
+		{Date: "2026-12-14", P95: 60},
+		{Date: "2026-12-15", P95: 30, Partial: true},
+	}
+	if got := slopePerDay(points, 7); got != 0 {
+		t.Fatalf("slope = %v, want 0 when only a partial bucket remains", got)
+	}
+}

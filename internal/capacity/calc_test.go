@@ -95,3 +95,20 @@ func TestReclaimable(t *testing.T) {
 		t.Errorf("Reclaimable(tight) = %v, want 0", got)
 	}
 }
+
+func TestTrend(t *testing.T) {
+	cases := []struct {
+		slope float64
+		want  string
+	}{
+		{1.2, model.TrendRising},
+		{MinGrowthPerDay / 2, model.TrendFlat},
+		{0, model.TrendFlat},
+		{-MinGrowthPerDay * 2, model.TrendFalling},
+	}
+	for _, c := range cases {
+		if got := Trend(c.slope); got != c.want {
+			t.Errorf("Trend(%v) = %q, want %q", c.slope, got, c.want)
+		}
+	}
+}

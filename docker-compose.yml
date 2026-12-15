@@ -6,6 +6,9 @@ services:
     volumes:
       - tidemargin-data:/data
     environment:
+      # Schedules run on the container clock. Set this to your own zone so a
+      # "02:00 snapshot" means 02:00 local, not 02:00 UTC.
+      TZ: Asia/Shanghai
       # Optional credentials referenced by a managed source. The database only
       # stores these variable names, never their values.
       PROM_USER: ""

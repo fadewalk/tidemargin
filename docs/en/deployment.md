@@ -67,6 +67,7 @@ docker build -t tidemargin .
 docker run -d --name tidemargin \
   -p 127.0.0.1:8787:8787 \
   -v tidemargin-data:/data \
+  -e TZ=Asia/Shanghai \
   -e TIDEMARGIN_LDAP_URL='ldaps://ldap.example.com:636' \
   -e TIDEMARGIN_LDAP_BIND_DN='cn=tidemargin,ou=services,dc=example,dc=com' \
   -e TIDEMARGIN_LDAP_BIND_PASSWORD='***' \
@@ -76,10 +77,13 @@ docker run -d --name tidemargin \
 
 The database path inside the image is `/data/tidemargin.db`.
 
+The image defaults to `TZ=Asia/Shanghai`. **Set `TZ` explicitly if you deploy elsewhere**: the 02:00 snapshot and the weekly report hour run on the container clock, and a container without `TZ` runs in UTC, shifting every schedule by the offset. `GET /api/health` returns `timezone`, `timezoneOffsetMinutes` and `timezoneId` (the `TZ` value) so you can verify what the process actually uses.
+
 ## Environment
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `TZ` | `Asia/Shanghai` (in image) | schedule timezone; always set it in containers |
 | `TIDEMARGIN_DB` | `tidemargin.db` | SQLite path; `:memory:` for tests only |
 | `TIDEMARGIN_CONFIG` | empty | optional YAML import path, empty DB only |
 | `TIDEMARGIN_PROMETHEUS` | empty | deprecated; configure sources in the console |

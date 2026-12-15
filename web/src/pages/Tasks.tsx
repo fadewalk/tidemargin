@@ -113,8 +113,8 @@ export function Tasks() {
         <StatTile
           label="每周周报"
           value={formatHour(settings?.reportHour ?? 8)}
-          unit="周一"
-          hint={settings?.weeklyReportEnabled === false ? "自动生成已关闭，可手动运行" : "生成、归档并推送 Webhook"}
+          unit="本周内"
+          hint={settings?.weeklyReportEnabled === false ? "自动生成已关闭，可手动运行" : "周一之后到点即补跑，每周只成功一次"}
           tone="violet"
           icon={<FileText size={15} />}
         />
@@ -198,7 +198,7 @@ export function Tasks() {
         <CalendarClock size={15} />
         <div>
           <b>调度规则</b>
-          <span>服务启动后若当天还没有成功记录，会在启动后补跑一次；之后每天按设置中的快照时间运行。周报在每周一按设置时间生成并归档，Webhook 失败会重试 3 次。调度时间与保留天数都在实例设置中修改。</span>
+          <span>快照任务在服务启动后若当天还没有成功记录会补跑一次，之后每天按设置时间运行。周报在同一 ISO 周内到达设定时间即生成归档（周一未运行、周中重启也会补上），同一周不会重复成功执行；Webhook 失败重试 3 次。调度按服务器本地时区计算，时区可通过容器 TZ 指定。</span>
         </div>
         {can("settings:manage") && <Link className="card-link" to="/settings">调整实例设置</Link>}
       </div>

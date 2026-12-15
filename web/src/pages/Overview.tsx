@@ -9,7 +9,7 @@ import { KpiCard } from "../components/KpiCard";
 import { Heatmap } from "../components/Heatmap";
 import { CapacityBand } from "../components/CapacityBand";
 import { StatusPill } from "../components/StatusPill";
-import { domainShort, formatDays, formatNumber } from "../format";
+import { domainShort, formatHeadroom, formatNumber } from "../format";
 
 function Meter({ label, used, total, unit }: { label: string; used: number; total: number; unit: string }) {
   const pct = total > 0 ? (used / total) * 100 : 0;
@@ -108,7 +108,7 @@ export function Overview() {
           value={k.headroomP25 >= 365 ? ">365" : String(k.headroomP25)}
           unit="天"
           tone="amber"
-          sub="25 分位，不被长尾拉平"
+          sub="仅上升趋势，不含持平资源"
         />
         <KpiCard label="待决策" value={String(k.pendingReviews)} tone="violet" sub="评审窗口内" />
         <KpiCard
@@ -201,7 +201,7 @@ export function Overview() {
                     </td>
                     <td>
                       <span className="mono" style={{ color: r.headroomDays <= 7 ? "var(--red)" : "var(--amber)" }}>
-                        {formatDays(r.headroomDays)}
+                        {formatHeadroom(r)}
                       </span>
                     </td>
                     <td className="muted">{r.owner}</td>

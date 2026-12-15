@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fadewalk/tidemargin/internal/auth"
 	"github.com/fadewalk/tidemargin/internal/capacity"
@@ -22,7 +24,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -153,9 +155,15 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	if s.store != nil {
 		storage = "sqlite"
 	}
+	// The scheduler runs on the server clock. Publishing the zone name keeps
+	// "02:00" from silently meaning another timezone after a container deploy.
+	tzName, tzOffset := time.Now().Zone()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status": status, "version": Version, "mode": ds.Mode, "sources": len(ds.Sources),
 		"storage": storage, "managed": s.store != nil,
+		// "CST" alone is ambiguous, so publish the offset and the configured
+		// zone id as well.
+		"timezone": tzName, "timezoneOffsetMinutes": tzOffset / 60, "timezoneId": os.Getenv("TZ"),
 	})
 }
 
@@ -237,6 +245,10 @@ func (s *Server) resourceSnapshots(w http.ResponseWriter, r *http.Request) {
 	if len(points) > 0 {
 		history.FirstDate = points[0].Date
 		history.LastDate = points[len(points)-1].Date
+		// The last row is written by today's collection and is still filling up.
+		if history.LastDate == time.Now().Format("2006-01-02") {
+			history.PartialDate = history.LastDate
+		}
 	}
 	writeJSON(w, http.StatusOK, history)
 }
@@ -352,8 +364,7 @@ type whatIfResponse struct {
 
 func (s *Server) whatIf(w http.ResponseWriter, r *http.Request) {
 	var req whatIfRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 	ds := s.provider.Snapshot(r.Context())

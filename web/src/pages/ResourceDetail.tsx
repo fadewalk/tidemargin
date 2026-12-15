@@ -12,7 +12,10 @@ import { ResourceForm } from "../components/ResourceForm";
 import {
   actionLabel,
   domainLabel,
-  formatDays,
+  formatHeadroom,
+  headroomValue,
+  needsDaysUnit,
+  trendLabel,
   formatNumber,
   formatWater,
   qualityLabel,
@@ -131,15 +134,18 @@ export function ResourceDetail() {
         <div className="stat">
           <div className="stat-label">剩余天数</div>
           <div className="stat-value" style={{ color: r.level === "high" ? "var(--red)" : undefined }}>
-            {r.level === "unknown" ? "—" : r.headroomDays}
-            <small>天</small>
+            {r.level === "unknown" ? "—" : headroomValue(r)}
+            {r.level !== "unknown" && needsDaysUnit(r) && <small>天</small>}
           </div>
+          {r.growthTrend === "flat" && <div className="stat-hint">近 7 天无明显增长</div>}
+          {r.growthTrend === "falling" && <div className="stat-hint">水位回落，暂不预测耗尽</div>}
         </div>
         <div className="stat">
           <div className="stat-label">日均增长</div>
           <div className="stat-value">
             {formatNumber(r.growthPerDay, 2)}<small>{r.unit}/天</small>
           </div>
+          <div className="stat-hint">{trendLabel(r.growthTrend)}</div>
         </div>
       </div>
 
@@ -302,7 +308,12 @@ export function ResourceDetail() {
                   <tbody>
                     {history.points.slice(-8).reverse().map((p) => (
                       <tr key={p.date}>
-                        <td className="mono">{p.date}</td>
+                        <td className="mono">
+                          {p.date}
+                          {history.partialDate === p.date && (
+                            <span className="tag tag-partial" style={{ marginLeft: 6 }}>当日未完整</span>
+                          )}
+                        </td>
                         <td className="mono">{formatWater(p.p95)}</td>
                         <td className="mono muted">{formatWater(p.max)}</td>
                         <td><LevelPill level={p.level} /></td>
@@ -314,6 +325,7 @@ export function ResourceDetail() {
               </div>
               <div className="small muted-2" style={{ marginTop: 10 }}>
                 显示最近 8 条 · {history.firstDate} 至 {history.lastDate}
+                {history.partialDate && ` · ${history.partialDate} 仍在累积，不参与增速拟合`}
               </div>
             </>
           ) : (

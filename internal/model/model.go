@@ -37,11 +37,25 @@ type Org struct {
 }
 
 // Point is one aggregated day of a metric.
+//
+// Partial marks a bucket that does not cover a full day yet (usually today).
+// It is still the best current water level, but it must not be used to fit a
+// trend: a half day of samples almost always reads lower than a full day and
+// would turn a rising resource into a flat or falling one.
 type Point struct {
-	Date string  `json:"date"`
-	P95  float64 `json:"p95"`
-	Max  float64 `json:"max"`
+	Date    string  `json:"date"`
+	P95     float64 `json:"p95"`
+	Max     float64 `json:"max"`
+	Partial bool    `json:"partial,omitempty"`
 }
+
+// Growth trend labels. They exist because "365 天" is a cap, not a forecast:
+// calling a flat resource "365 days of headroom" is fake precision.
+const (
+	TrendRising  = "rising"
+	TrendFlat    = "flat"
+	TrendFalling = "falling"
+)
 
 // Threshold is a policy, not a constant in code.
 type Threshold struct {
@@ -78,6 +92,7 @@ type Resource struct {
 	Level        Level     `json:"level"`
 	HeadroomDays int       `json:"headroomDays"`
 	GrowthPerDay float64   `json:"growthPerDay"`
+	GrowthTrend  string    `json:"growthTrend"`  // rising | flat | falling | "" when unknown
 	SafetyMargin float64   `json:"safetyMargin"` // fraction of nameplate treated as usable; 0 means default
 	DataQuality  string    `json:"dataQuality"`  // good | partial | stale | unknown
 	UpdatedAt    string    `json:"updatedAt"`
@@ -116,6 +131,7 @@ type SnapshotHistory struct {
 	Count         int                `json:"count"`
 	FirstDate     string             `json:"firstDate"`
 	LastDate      string             `json:"lastDate"`
+	PartialDate   string             `json:"partialDate,omitempty"` // the date still accumulating, if any
 	Points        []ResourceSnapshot `json:"points"`
 }
 
@@ -250,6 +266,11 @@ type Report struct {
 	Sections    []ReportSection `json:"sections"`
 	Risks       []Resource      `json:"risks"`
 	Decisions   []Review        `json:"decisions"`
+	// Coverage is the fraction of resources with a usable water level. A
+	// report built while a data source is down must not read like an all-clear.
+	Coverage float64 `json:"coverage"`
+	// Incomplete flags a report whose evidence is too thin for decisions.
+	Incomplete bool `json:"incomplete"`
 }
 
 // DataSource describes where capacity facts came from. A resource can be

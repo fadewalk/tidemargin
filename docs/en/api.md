@@ -11,7 +11,7 @@ JSON over HTTP, same-origin by default, authenticated with an HttpOnly cookie. E
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/api/health` | public | mode, storage, managed, version |
+| GET | `/api/health` | public | mode, storage, managed, version, timezone, timezoneOffsetMinutes, timezoneId |
 | GET | `/metrics` | public | TideMargin Prometheus metrics |
 | GET | `/api/auth/status` | public | setup state, session state, LDAP enabled |
 | POST | `/api/auth/setup` | empty user table | create the first administrator |
@@ -42,7 +42,13 @@ Sessions last 12 hours, or 7 days with `remember: true`.
 
 `headroomDays` is an estimate derived from P95 level, daily growth and safety margin, not an SLA guarantee. `evidence` keeps the query, window, step, sample coverage and computation time.
 
-`/api/resources/{id}/snapshots` uses the instance retention setting when `days` is omitted; `points` are ordered by date. The collector upserts one row per resource per day, so repeated refreshes do not duplicate history.
+`growthTrend` is `rising`, `flat` or `falling`, derived from the last seven days of slope. When a resource is flat or falling, `headroomDays` stays pinned at `365` and the UI/report shows "flat" or "falling" instead; do not read it as a real forecast. `> 365 天` only appears for a rising resource that grows very slowly.
+
+Points in `series` that are still accumulating carry `partial: true`. They are excluded from the slope fit so half a day of samples cannot turn growth into a decline.
+
+`/api/resources/{id}/snapshots` uses the instance retention setting when `days` is omitted; `points` are ordered by date. The collector upserts one row per resource per day, so repeated refreshes do not duplicate history. `partialDate` marks the date that is still filling up, and that row is stored with `dataQuality: partial`.
+
+`POST /api/what-if` decodes strictly: an unknown field returns `400` with the field name instead of being dropped silently and still producing a verdict.
 
 ## Tasks and exports
 

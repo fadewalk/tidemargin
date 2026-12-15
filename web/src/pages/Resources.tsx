@@ -10,7 +10,7 @@ import { Sparkline } from "../components/Sparkline";
 import { QualityText } from "../components/StatusPill";
 import { ResourceForm } from "../components/ResourceForm";
 import { Badge, ConfirmDialog, EmptyState, IconButton, Skeleton, useToast } from "../components/ui";
-import { domainLabel, domainShort, formatDays, formatNumber, levelLabel } from "../format";
+import { completeSeries, domainLabel, domainShort, formatHeadroom, formatNumber, levelLabel } from "../format";
 
 const baseDomains: Array<{ key: Domain | "all"; label: string }> = [
   { key: "all", label: "全部" },
@@ -215,12 +215,12 @@ export function Resources() {
                                   : "var(--muted)",
                         }}
                       >
-                        {resource.level === "unknown" ? "—" : formatDays(resource.headroomDays)}
+                        {resource.level === "unknown" ? "—" : formatHeadroom(resource)}
                       </span>
                     </td>
                     <td>
                       <Sparkline
-                        values={(resource.series ?? []).map((point) => point.p95)}
+                        values={completeSeries(resource.series ?? []).map((point) => point.p95)}
                         color={resource.level === "high" ? "var(--red)" : resource.level === "low" ? "var(--green)" : "var(--accent)"}
                       />
                     </td>

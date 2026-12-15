@@ -173,6 +173,20 @@ func (r *reportScheduler) run(ctx context.Context, trigger string) (model.TaskRu
 		fmt.Sprintf("已生成并归档 %s；%s。", report.ID, deliveryMessage))
 }
 
+// webhookMaxChars keeps a weekly report inside the text limits of Feishu and
+// Slack. A large inventory would otherwise produce a payload the chat product
+// silently rejects. The archive keeps the full document.
+const webhookMaxChars = 3500
+
+func webhookMessage(report model.Report, markdown string) string {
+	if len([]rune(markdown)) <= webhookMaxChars {
+		return markdown
+	}
+	runes := []rune(markdown)
+	head := string(runes[:webhookMaxChars])
+	return fmt.Sprintf("%s\n\n…（内容超过 %d 字已截断，完整周报见 TideMargin 归档 %s）", head, webhookMaxChars, report.ID)
+}
+
 func (r *reportScheduler) finish(ctx context.Context, run model.TaskRun, start time.Time,
 	status string, risks int, message string) (model.TaskRun, error) {
 	finish := r.now()
@@ -202,16 +216,17 @@ func (r *reportScheduler) deliver(ctx context.Context, settings model.Settings, 
 	}
 
 	kind := settings.ReportWebhookKind
+	message := webhookMessage(report, markdown)
 	var payload any
 	contentType := "application/json"
 	switch kind {
 	case "feishu":
 		payload = map[string]any{
 			"msg_type": "text",
-			"content":  map[string]string{"text": markdown},
+			"content":  map[string]string{"text": message},
 		}
 	case "slack":
-		payload = map[string]any{"text": markdown}
+		payload = map[string]any{"text": message}
 	case "json":
 		payload = map[string]any{
 			"id": report.ID, "title": report.Title, "period": report.Period,

@@ -11,7 +11,7 @@ TideMargin 的 API 是 JSON over HTTP，默认同源、Cookie 会话认证。除
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | `/api/health` | 公开 | 健康检查，返回 mode / storage / managed / version |
+| GET | `/api/health` | 公开 | 健康检查，返回 mode / storage / managed / version / timezone / timezoneOffsetMinutes / timezoneId |
 | GET | `/metrics` | 公开 | TideMargin 自身 Prometheus 指标 |
 | GET | `/api/auth/status` | 公开 | 初始化状态、登录状态、LDAP 是否启用 |
 | POST | `/api/auth/setup` | 仅空用户表 | 创建第一个管理员 |
@@ -56,7 +56,13 @@ curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level
 
 `headroomDays` 是由 P95 水位、日均增速和安全余量推导的估算值，不是 SLA 承诺。`evidence` 保留查询、窗口、步长、样本覆盖和计算时间，便于复算。
 
-`/api/resources/{id}/snapshots` 不传 `days` 时使用实例设置里的保留天数；返回的 `points` 按日期升序。快照由采集器在成功查询后写入，重复刷新会覆盖同一天，不会重复计数。
+`growthTrend` 取 `rising` / `flat` / `falling`，由最近 7 天的斜率判定。持平和回落时 `headroomDays` 会停在 `365`，前端与报告改为显示“持平”“回落”，不要把它当作真实余量。上升趋势但增速极慢时才会出现 `> 365 天`。
+
+`series` 里当天仍在累积的点带 `partial: true`；这类点不参与斜率拟合，避免半日样本把增长算成下降。
+
+`/api/resources/{id}/snapshots` 不传 `days` 时使用实例设置里的保留天数；返回的 `points` 按日期升序。快照由采集器在成功查询后写入，重复刷新会覆盖同一天，不会重复计数。响应里的 `partialDate` 指向尚未走完的日期，该日的 `dataQuality` 记为 `partial`。
+
+`POST /api/what-if` 使用严格解码：请求体出现未定义字段会返回 `400` 与字段名，不会静默忽略后继续给结论。
 
 ## 任务与导出
 

@@ -58,6 +58,39 @@ export function formatWater(value: number): string {
   return `${value.toFixed(1)}%`;
 }
 
+// Headroom label. A capped 365 is not a forecast: flat and falling resources
+// say so instead of pretending to have a year of runway.
+export function headroomValue(res: { headroomDays: number; growthTrend?: string }): string {
+  if (res.growthTrend === "flat") return "持平";
+  if (res.growthTrend === "falling") return "回落";
+  if (res.headroomDays >= 365) return "> 365";
+  if (res.headroomDays <= 0) return "0";
+  return String(res.headroomDays);
+}
+
+export function needsDaysUnit(res: { growthTrend?: string }): boolean {
+  return res.growthTrend !== "flat" && res.growthTrend !== "falling";
+}
+
+export function formatHeadroom(res: { headroomDays: number; growthTrend?: string }): string {
+  return needsDaysUnit(res) ? `${headroomValue(res)} 天` : headroomValue(res);
+}
+
+// Sparklines must not end on the still-accumulating bucket: a half day of
+// samples reads low and looks like a cliff.
+export function completeSeries<T extends { partial?: boolean }>(points: T[]): T[] {
+  let end = points.length;
+  while (end > 0 && points[end - 1].partial) end--;
+  return points.slice(0, end);
+}
+
+export function trendLabel(trend?: string): string {
+  if (trend === "flat") return "无明显增长";
+  if (trend === "falling") return "水位回落";
+  if (trend === "rising") return "持续上升";
+  return "趋势未知";
+}
+
 export function formatDays(days: number): string {
   if (days >= 365) return "> 365 天";
   if (days <= 0) return "0 天";

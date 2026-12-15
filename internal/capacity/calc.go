@@ -40,6 +40,20 @@ func Classify(waterLevel float64, t model.Threshold) model.Level {
 	return model.LevelNormal
 }
 
+// Trend classifies a slope against the noise floor. A flat resource is not a
+// resource with "365 days of headroom"; it simply is not growing, and the UI
+// and the weekly report must say that instead of printing a capped number.
+func Trend(slopePerDay float64) string {
+	switch {
+	case slopePerDay > MinGrowthPerDay:
+		return model.TrendRising
+	case slopePerDay < -MinGrowthPerDay:
+		return model.TrendFalling
+	default:
+		return model.TrendFlat
+	}
+}
+
 // HeadroomDays answers the only question an operator really asks: how many
 // days until this resource reaches its usable ceiling at the current growth
 // rate? It returns 0 when already full and MaxHeadroomDays when flat.

@@ -168,9 +168,22 @@ func (p *Prometheus) QueryRange(ctx context.Context, q RangeQuery) (RangeResult,
 	}
 
 	buckets := map[string][]float64{}
+	spans := map[string][2]int64{}
 	for ts, v := range values {
 		day := time.Unix(ts, 0).UTC().Format("2006-01-02")
 		buckets[day] = append(buckets[day], v)
+		span, ok := spans[day]
+		if !ok {
+			spans[day] = [2]int64{ts, ts}
+			continue
+		}
+		if ts < span[0] {
+			span[0] = ts
+		}
+		if ts > span[1] {
+			span[1] = ts
+		}
+		spans[day] = span
 	}
 	days := make([]string, 0, len(buckets))
 	for day := range buckets {
@@ -178,16 +191,22 @@ func (p *Prometheus) QueryRange(ctx context.Context, q RangeQuery) (RangeResult,
 	}
 	sort.Strings(days)
 
+	// A bucket that spans less than 20 hours is still filling up: usually
+	// today. Keep it for the current water level but flag it so the trend fit
+	// can ignore it.
+	const fullDaySpan = int64(20 * time.Hour / time.Second)
 	points := make([]model.Point, 0, len(days))
 	for _, day := range days {
-		values := buckets[day]
-		sort.Float64s(values)
-		p95 := values[percentileIndex(len(values), 0.95)]
-		max := values[len(values)-1]
+		dayValues := buckets[day]
+		sort.Float64s(dayValues)
+		p95 := dayValues[percentileIndex(len(dayValues), 0.95)]
+		max := dayValues[len(dayValues)-1]
+		span := spans[day]
 		points = append(points, model.Point{
-			Date: day,
-			P95:  math.Round(p95*10) / 10,
-			Max:  math.Round(max*10) / 10,
+			Date:    day,
+			P95:     math.Round(p95*10) / 10,
+			Max:     math.Round(max*10) / 10,
+			Partial: len(dayValues) < 2 || span[1]-span[0] < fullDaySpan,
 		})
 	}
 

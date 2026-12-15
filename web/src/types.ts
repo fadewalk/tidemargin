@@ -16,6 +16,7 @@ export interface Point {
   date: string;
   p95: number;
   max: number;
+  partial?: boolean;
 }
 
 export interface Threshold {
@@ -48,6 +49,7 @@ export interface Resource {
   level: Level;
   headroomDays: number;
   growthPerDay: number;
+  growthTrend: "" | "rising" | "flat" | "falling";
   safetyMargin: number;
   dataQuality: "good" | "partial" | "stale" | "unknown";
   updatedAt: string;
@@ -81,6 +83,7 @@ export interface SnapshotHistory {
   count: number;
   firstDate: string;
   lastDate: string;
+  partialDate?: string;
   points: ResourceSnapshot[];
 }
 
@@ -182,6 +185,8 @@ export interface Report {
   period: string;
   generatedAt: string;
   summary: string;
+  coverage?: number;
+  incomplete?: boolean;
   sections: ReportSection[];
   risks: Resource[];
   decisions: Review[];

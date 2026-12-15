@@ -51,14 +51,23 @@ export function TrendChart({ series, forecast, threshold }: Props) {
     const chart = echarts.init(ref.current, undefined, { renderer: "canvas" });
 
     const categories = [...series.map((p) => p.date), ...forecast.map((p) => p.date)];
+    // The newest bucket is still accumulating. Never join it to the solid line:
+    // a half day of samples reads low and would look like a real drop. It is
+    // drawn as a single labelled dot, and the forecast starts from the last
+    // complete day.
+    const n = series.length;
+    const tail = n > 0 ? series[n - 1] : null;
+    const tailPartial = Boolean(tail?.partial) && n >= 2;
+    const cut = tailPartial ? n - 1 : n;
     const actual: Array<number | null> = [
-      ...series.map((p) => p.p95),
+      ...series.map((p, i) => (i < cut ? p.p95 : null)),
       ...forecast.map(() => null),
     ];
     const projected: Array<number | null> = [
-      ...series.map((p, i) => (i === series.length - 1 ? p.p95 : null)),
+      ...series.map((p, i) => (i === cut - 1 ? p.p95 : null)),
       ...forecast.map((p) => p.p95),
     ];
+    const tailDots: Array<number | null> = series.map((p, i) => (i === n - 1 ? p.p95 : null));
 
     chart.setOption({
       animationDuration: 450,
@@ -126,6 +135,21 @@ export function TrendChart({ series, forecast, threshold }: Props) {
                 lineStyle: { color: c.low, type: "dashed" },
               },
             ],
+          },
+        },
+        {
+          name: "当日未完整",
+          type: "scatter",
+          data: tailPartial ? tailDots : [],
+          symbolSize: 7,
+          itemStyle: { color: c.forecast },
+          label: {
+            show: true,
+            position: "top",
+            distance: 6,
+            color: c.forecast,
+            fontSize: 9,
+            formatter: "当日未完整",
           },
         },
         {

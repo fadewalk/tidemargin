@@ -104,6 +104,17 @@ v0.9 adds the weekly operational loop:
 - `TryLock` makes concurrent runs of the same task return `409` instead of writing overlapping data.
 - Reports follow the current ISO week. `GET /api/report.md` / `.html` return the current document; `GET /api/reports` lists archives and `/api/reports/{id}/markdown|html` download the archived copy.
 
+## Data credibility
+
+v0.10 adds no pages; it fixes numbers that looked right but were not:
+
+- **In-progress days.** Today's bucket always has fewer samples. The connector marks a bucket `partial` when it spans less than 20 hours, the slope fit drops trailing partials and needs at least two complete days. With only a partial day available, growth is reported as zero rather than guessed.
+- **Trend classes.** `growthTrend` is `rising`, `flat` or `falling`. Headroom stays capped at 365 for flat/falling resources, but the UI, weekly report and exports say "flat" / "falling" instead of claiming a year of runway.
+- **Coverage.** Each report carries `coverage` and `incomplete`. Below 70% (or with every source down) the summary leads with a warning and the first conclusion asks you to fix the source, so a dead Prometheus can no longer produce a green "0 resources at high water".
+- **Strict input.** what-if and every write endpoint use `DisallowUnknownFields`; an unknown field is a 400, not a silently ignored parameter that still yields a verdict.
+- **Bounded audit.** `task_runs` is trimmed to the latest 500 rows when a run finishes.
+- **Visible timezone.** `/api/health` returns `timezone`, `timezoneOffsetMinutes` and `timezoneId`; the image installs `tzdata` and defaults to `TZ=Asia/Shanghai`, so "02:00" in a container is no longer 02:00 UTC by accident.
+
 ## Build and run
 
 ```bash

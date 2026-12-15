@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -293,5 +294,43 @@ func TestSettingsAutomationAndReportArchive(t *testing.T) {
 	found, err := st.GetReportArchive(ctx, archive.ID)
 	if err != nil || found.DeliveryStatus != "sent" || found.Markdown != "# report" {
 		t.Fatalf("archive get = %+v err=%v", found, err)
+	}
+}
+
+// The task table is an audit aid, not an archive. Finishing a run must keep it
+// bounded so a long-lived instance does not grow the file forever.
+func TestFinishTaskRunTrimsHistory(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	base := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
+	total := maxTaskRuns + 5
+	for i := 0; i < total; i++ {
+		run := model.TaskRun{
+			ID: fmt.Sprintf("TR-%04d", i), Kind: "snapshot_daily", Trigger: "scheduler",
+			Status: "running", StartedAt: base.Add(time.Duration(i) * time.Hour).Format(time.RFC3339),
+		}
+		if err := st.CreateTaskRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		run.Status = "success"
+		if err := st.FinishTaskRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runs, err := st.ListTaskRuns(ctx, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != maxTaskRuns {
+		t.Fatalf("kept %d runs, want %d", len(runs), maxTaskRuns)
+	}
+	if runs[0].ID != fmt.Sprintf("TR-%04d", total-1) {
+		t.Fatalf("newest run lost: %+v", runs[0])
 	}
 }

@@ -24,11 +24,14 @@ RUN addgroup -S tidemargin \
     && adduser -S -G tidemargin tidemargin \
     && mkdir -p /data \
     && chown tidemargin:tidemargin /data \
-    && apk add --no-cache ca-certificates
+    && apk add --no-cache ca-certificates tzdata
 COPY --from=build /tidemargin /usr/local/bin/tidemargin
 COPY capacity.example.yaml /app/capacity.example.yaml
 WORKDIR /app
 ENV TIDEMARGIN_DB=/data/tidemargin.db
+# Schedules ("snapshot at 02:00") follow the server clock. Without TZ a
+# container runs in UTC and every cron hour is silently shifted.
+ENV TZ=Asia/Shanghai
 EXPOSE 8787
 USER tidemargin
 VOLUME ["/data"]

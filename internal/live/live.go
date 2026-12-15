@@ -515,11 +515,17 @@ func (p *Provider) captureSnapshots(ctx context.Context, resources []model.Resou
 			if r.Total > 0 {
 				used = math.Round(r.Total*point.P95/100*10) / 10
 			}
+			quality := r.DataQuality
+			if point.Partial && quality == "good" {
+				// A day that is still filling up is not a complete sample;
+				// storing it as "good" would launder it into history.
+				quality = "partial"
+			}
 			points = append(points, model.ResourceSnapshot{
 				ResourceID: r.ID, Date: point.Date, P95: point.P95, Max: point.Max,
 				Used: used, Total: r.Total, Allocated: r.Allocated,
 				WaterLevel: point.P95, Level: capacity.Classify(point.P95, r.Threshold),
-				HeadroomDays: 0, DataQuality: r.DataQuality, RecordedAt: now,
+				HeadroomDays: 0, DataQuality: quality, RecordedAt: now,
 			})
 		}
 	}
@@ -601,8 +607,17 @@ func recomputeFromSeries(r model.Resource) model.Resource {
 	if r.Total > 0 {
 		r.Used = math.Round(r.Total*last.P95/100*10) / 10
 	}
+	// Today's persisted row is still accumulating; mark it partial so the trend
+	// fit ignores it and the UI can say so.
+	if len(r.Series) > 1 {
+		today := time.Now().UTC().Format("2006-01-02")
+		if last.Date == today {
+			r.Series[len(r.Series)-1].Partial = true
+		}
+	}
 	slope := slopePerDay(r.Series, 7)
 	r.GrowthPerDay = math.Round(r.Total*slope/100*10) / 10
+	r.GrowthTrend = capacity.Trend(slope)
 	r.Forecast = forecast(r.Series, slope)
 	r.Level = capacity.Classify(r.WaterLevel, r.Threshold)
 	r.HeadroomDays = capacity.HeadroomDaysWithMargin(r.Total, r.Used, r.GrowthPerDay, r.SafetyMargin)
@@ -664,6 +679,7 @@ func apply(r model.Resource, res connector.RangeResult, sourceID, kind string, b
 
 	slope := slopePerDay(res.Points, 7)
 	r.GrowthPerDay = math.Round(r.Total*slope/100*10) / 10
+	r.GrowthTrend = capacity.Trend(slope)
 	r.Forecast = forecast(res.Points, slope)
 	r.Level = capacity.Classify(r.WaterLevel, r.Threshold)
 	r.HeadroomDays = capacity.HeadroomDaysWithMargin(r.Total, r.Used, r.GrowthPerDay, r.SafetyMargin)
@@ -683,6 +699,7 @@ func applyError(r model.Resource, sourceID, kind string, b Binding, at time.Time
 	r.Used = 0
 	r.HeadroomDays = 0
 	r.GrowthPerDay = 0
+	r.GrowthTrend = ""
 	r.Series = nil
 	r.Forecast = nil
 	r.UpdatedAt = at.Format(time.RFC3339)
@@ -713,14 +730,25 @@ func durationLabel(d time.Duration, fallback string) string {
 // slopePerDay fits a least-squares line to the last n P95 points and returns
 // percentage points per day. It is deliberately simple; the evidence carries
 // the window so a reviewer can disagree with the projection.
+//
+// Trailing partial buckets are dropped before fitting. Today's bucket is a
+// half day of samples and almost always reads lower than a full day, which used
+// to invert a rising trend and hide the resource that needs a review this week.
 func slopePerDay(points []model.Point, n int) float64 {
-	if len(points) < 2 {
+	// Drop every trailing bucket that is still accumulating: a half day of
+	// samples always reads low and would drag the slope down. Two complete
+	// points are the minimum needed to fit a line.
+	complete := points
+	for len(complete) > 0 && complete[len(complete)-1].Partial {
+		complete = complete[:len(complete)-1]
+	}
+	if len(complete) < 2 {
 		return 0
 	}
-	if n > len(points) {
-		n = len(points)
+	if n > len(complete) {
+		n = len(complete)
 	}
-	pts := points[len(points)-n:]
+	pts := complete[len(complete)-n:]
 	var sumX, sumY, sumXY, sumXX float64
 	for i, p := range pts {
 		x := float64(i)

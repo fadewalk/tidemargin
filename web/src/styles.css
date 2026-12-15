@@ -648,6 +648,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   white-space: nowrap;
 }
 
+.tag-partial {
+  border-color: var(--amber-soft);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-family: var(--sans);
+}
+
 /* ---------- pills & badges ---------- */
 
 .pill {
@@ -1053,6 +1060,8 @@ select.form-input { appearance: none; background-image: linear-gradient(45deg, t
 .stat-label { color: var(--muted-2); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
 .stat-value { margin-top: 6px; color: var(--text); font-family: var(--mono); font-size: 21px; line-height: 1.1; letter-spacing: -.03em; }
 .stat-value small { margin-left: 3px; color: var(--muted-2); font-family: var(--sans); font-size: 9px; font-weight: 400; }
+/* Sits under a KPI number to explain a non-obvious reading (trend, partial day). */
+.stat-hint { margin-top: 5px; color: var(--muted-2); font-size: 10px; line-height: 1.4; }
 
 .chart { width: 100%; height: 300px; }
 .evidence { display: flex; flex-direction: column; gap: 10px; }

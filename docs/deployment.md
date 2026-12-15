@@ -69,6 +69,7 @@ docker build -t tidemargin .
 docker run -d --name tidemargin \
   -p 127.0.0.1:8787:8787 \
   -v tidemargin-data:/data \
+  -e TZ=Asia/Shanghai \
   -e TIDEMARGIN_LDAP_URL='ldaps://ldap.example.com:636' \
   -e TIDEMARGIN_LDAP_BIND_DN='cn=tidemargin,ou=services,dc=example,dc=com' \
   -e TIDEMARGIN_LDAP_BIND_PASSWORD='***' \
@@ -78,10 +79,13 @@ docker run -d --name tidemargin \
 
 镜像内数据库路径为 `/data/tidemargin.db`。`docker-compose.yml` 提供了同名 volume 的最小示例。
 
+镜像默认 `TZ=Asia/Shanghai`。**如果部署在别的时区，一定要显式改 `TZ`**：快照 02:00、周报小时都按容器时钟执行，不设 `TZ` 的容器跑在 UTC，会整体偏移 8 小时。`GET /api/health` 返回的 `timezone`、`timezoneOffsetMinutes` 与 `timezoneId`（即 `TZ` 值）就是当前进程实际使用的时区，可在页面右下角版本号旁的请求里核对。
+
 ## 环境变量
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
+| `TZ` | `Asia/Shanghai`（镜像内） | 调度时区；容器务必显式设置 |
 | `TIDEMARGIN_DB` | `tidemargin.db` | SQLite 文件路径；`:memory:` 仅用于测试 |
 | `TIDEMARGIN_CONFIG` | 空 | 可选 YAML 导入路径，仅空库时生效 |
 | `TIDEMARGIN_PROMETHEUS` | 空 | 已弃用，改在管理台配置数据源 |

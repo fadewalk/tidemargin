@@ -28,11 +28,12 @@
 | `level` | low / normal / high / unknown |
 | `headroomDays` | 按当前增速距离可用上限的天数 |
 | `growthPerDay` | 日增速（与 unit 一致） |
+| `growthTrend` | rising / flat / falling，由最近 7 天斜率判定；持平与回落时余量不可当预测读 |
 | `dataQuality` | good / partial / stale / unknown（未接入指标） |
 | `threshold` | low / high / targetHeadroomDays |
 | `safetyMargin` | 可用容量比例，默认 0.9，可按资源覆盖 |
 | `evidence` | query / window / step / samples / computedAt |
-| `series` | 实时查询窗口的日聚合 P95 / max，读取时会与持久化快照合并 |
+| `series` | 实时查询窗口的日聚合 P95 / max，读取时会与持久化快照合并；当天未走完的点带 `partial` |
 | `forecast` | 未来 14 天外推（虚线，不是承诺） |
 | `sourceId` | 该资源的指标来自哪个数据源；合成数据为 `demo` |
 | `sourceKind` | `prometheus` / `victoriametrics` / `synthetic` / `inventory` / `k8s` / `cmdb` … |
@@ -47,7 +48,7 @@
 | `p95` / `max` | 当日 P95 与峰值水位 |
 | `used` / `total` / `allocated` | 采集时的用量与容量口径 |
 | `waterLevel` / `level` | 快照时的水位与 low / normal / high 判定 |
-| `dataQuality` | 快照采集时的 good / partial / stale |
+| `dataQuality` | 快照采集时的 good / partial / stale；当天未走完的桶记为 partial |
 | `recordedAt` | 写入时间 |
 
 ### TaskRun
@@ -65,7 +66,9 @@
 | `resources` | 快照为资源数；周报为进入高风险明细的资源数 |
 | `message` | 人类可读的结果、归档编号或失败原因 |
 
-任务运行器先写 `running`，再做实际工作，最后写 `success` / `failed`。快照任务的 `TryLock` 保证同一时刻只有一个快照在跑；周报使用独立调度器，避免慢 Webhook 阻塞快照。快照按 `settings.snapshotHour` 触发，当天已有成功记录时跳过；周报按 `settings.reportHour` 每周一检查，本周已有成功记录时跳过。
+任务运行器先写 `running`，再做实际工作，最后写 `success` / `failed`。快照任务的 `TryLock` 保证同一时刻只有一个快照在跑；周报使用独立调度器，避免慢 Webhook 阻塞快照。快照按 `settings.snapshotHour` 触发，当天已有成功记录时跳过；周报在同一 ISO 周内到达 `settings.reportHour` 即检查，本周已有成功记录时跳过（周一没跑、周中重启会补上）。表内只保留最近 500 条，避免长期运行把库撑大。
+
+调度时间一律按进程本地时区解释，容器部署需显式设置 `TZ`。
 
 ### ReportArchive
 

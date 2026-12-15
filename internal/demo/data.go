@@ -249,6 +249,7 @@ func buildResource(s spec) model.Resource {
 		r.Evidence.Samples = 96
 	} else {
 		r.Level = capacity.Classify(levelPct, threshold)
+		r.GrowthTrend = capacity.Trend(s.trend)
 		r.HeadroomDays = capacity.HeadroomDaysWithMargin(s.total, used, growth, 0.9)
 		r.UpdatedAt = demoToday.Add(6 * time.Hour).Format(time.RFC3339)
 	}
@@ -348,7 +349,9 @@ func OverviewFor(resources []model.Resource, reviews []model.Review) model.Overv
 				reclaim = append(reclaim, r)
 			}
 		}
-		if r.Level != model.LevelUnknown {
+		// Only rising resources can run out. Including flat ones would push
+		// their 365-day cap into the P25 and make the fleet look safer than it is.
+		if r.Level != model.LevelUnknown && r.GrowthTrend == model.TrendRising {
 			headrooms = append(headrooms, r.HeadroomDays)
 		}
 	}
@@ -518,8 +521,9 @@ func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Ti
 	var highCount, lowHeadroom, pending, approved int
 	var reclaimCount int
 	var reclaimCPU, reclaimGB float64
-	var good, partial, stale int
+	var good, partial, stale, valid int
 	var qualityNotes []string
+	var trailingPartial bool
 	decisionItems := make([]model.Review, 0)
 
 	for _, r := range resources {
@@ -540,8 +544,14 @@ func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Ti
 				}
 			}
 		}
-		if r.Level != model.LevelUnknown && r.HeadroomDays < 7 {
+		if r.Level != model.LevelUnknown {
+			valid++
+		}
+		if r.Level != model.LevelUnknown && r.GrowthTrend == model.TrendRising && r.HeadroomDays < 7 {
 			lowHeadroom++
+		}
+		if len(r.Series) > 0 && r.Series[len(r.Series)-1].Partial {
+			trailingPartial = true
 		}
 		switch r.DataQuality {
 		case "good":
@@ -569,7 +579,7 @@ func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Ti
 	sort.Slice(risks, func(i, j int) bool { return risks[i].HeadroomDays < risks[j].HeadroomDays })
 	sort.Slice(decisions, func(i, j int) bool { return decisions[i].CreatedAt > decisions[j].CreatedAt })
 
-	conclusions := make([]string, 0, 3)
+	conclusions := make([]string, 0, 4)
 	if len(risks) == 0 {
 		conclusions = append(conclusions, "本周没有资源进入高水位；继续观察增长最快的三个资源。")
 	} else {
@@ -577,11 +587,14 @@ func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Ti
 			if i == 3 {
 				break
 			}
-			conclusions = append(conclusions, fmt.Sprintf("%s：水位 %.1f%%，按当前增速余量 %d 天，负责人 %s。", r.Name, r.WaterLevel, r.HeadroomDays, r.Owner))
+			conclusions = append(conclusions, fmt.Sprintf("%s：水位 %.1f%%，%s，负责人 %s。", r.Name, r.WaterLevel, headroomPhrase(r), r.Owner))
 		}
 	}
 	if stale > 0 || partial > 0 {
 		conclusions = append(conclusions, fmt.Sprintf("数据质量：%d 个完整、%d 个部分、%d 个 stale；stale 资源不进入本周结论。", good, partial, stale))
+	}
+	if trailingPartial {
+		conclusions = append(conclusions, "当日数据尚未完整，增速与余量按最近一个完整日拟合，避免半日样本把趋势算平。")
 	}
 
 	pendingItems := make([]string, 0, len(decisionItems))
@@ -626,16 +639,29 @@ func ReportForAt(resources []model.Resource, reviews []model.Review, now time.Ti
 		reclaimText = fmt.Sprintf("约 %.0f vCPU", reclaimCPU)
 	}
 
+	coverage := 0.0
+	if len(resources) > 0 {
+		coverage = round1(float64(valid) / float64(len(resources)) * 100)
+	}
+	incomplete := valid == 0 || (len(resources) > 0 && float64(valid)/float64(len(resources)) < 0.7)
+	summary := fmt.Sprintf("本周 %d 个资源处于高水位，其中 %d 个余量不足 7 天；%d 个资源可回收，%s。待决策 %d 项，已批准 %d 项。",
+		highCount, lowHeadroom, reclaimCount, reclaimText, pending, approved)
+	if incomplete {
+		summary = fmt.Sprintf("⚠ 数据覆盖不足（%d/%d 个资源有有效水位），本期结论不可直接用于决策。%s", valid, len(resources), summary)
+		conclusions = append([]string{fmt.Sprintf("数据覆盖不足：%d/%d 个资源有有效水位，先修复数据源再评审。", valid, len(resources))}, conclusions...)
+	}
+
 	return model.Report{
 		ID:          fmt.Sprintf("WR-%d-W%02d", isoYear, isoWeek),
 		Title:       fmt.Sprintf("容量周报 · %d-W%02d", isoYear, isoWeek),
 		Period:      fmt.Sprintf("%s — %s", weekStart.Format("2006-01-02"), weekEnd.Format("2006-01-02")),
 		GeneratedAt: now.UTC().Format(time.RFC3339),
-		Summary: fmt.Sprintf("本周 %d 个资源处于高水位，其中 %d 个余量不足 7 天；%d 个资源可回收，%s。待决策 %d 项，已批准 %d 项。",
-			highCount, lowHeadroom, reclaimCount, reclaimText, pending, approved),
-		Sections:  reportSections(conclusions, pendingItems, reclaimItems, qualityNotes),
-		Risks:     risks,
-		Decisions: decisions,
+		Summary:     summary,
+		Sections:    reportSections(conclusions, pendingItems, reclaimItems, qualityNotes),
+		Risks:       risks,
+		Decisions:   decisions,
+		Coverage:    coverage,
+		Incomplete:  incomplete,
 	}
 }
 
@@ -648,6 +674,22 @@ func reportSections(conclusions, pendingItems, reclaimItems, qualityNotes []stri
 		model.ReportSection{Title: "可以回收", Items: reclaimItems},
 		model.ReportSection{Title: "数据质量", Items: qualityNotes},
 	)
+}
+
+// headroomPhrase turns a resource into the one sentence a report reader needs.
+// A capped 365 is replaced with the truth: it is not growing.
+func headroomPhrase(r model.Resource) string {
+	switch r.GrowthTrend {
+	case model.TrendFlat:
+		return fmt.Sprintf("近期没有明显增长，余量充足（当前 %.1f%%）", r.WaterLevel)
+	case model.TrendFalling:
+		return fmt.Sprintf("水位在回落，暂不需要扩容（当前 %.1f%%）", r.WaterLevel)
+	default:
+		if r.HeadroomDays >= capacity.MaxHeadroomDays {
+			return "可观测数据不足两个完整日，暂不给出余量天数"
+		}
+		return fmt.Sprintf("按当前增速余量 %d 天", r.HeadroomDays)
+	}
 }
 
 func formatNum(v float64) string {

@@ -196,6 +196,17 @@ type InventoryConnector interface {
 
 ![任务与报告设置：调度时间、周报开关与 Webhook 环境变量](/screenshots/settings-automation.png)
 
+### 数据可信度（v0.10 已落地）
+
+这一版不加页面，专门修“数字看起来对、其实不对”的地方：
+
+- **未完整日**：当天桶的样本天然偏少。采集按桶内时间跨度小于 20 小时标记 `partial`，趋势拟合前剔除尾部 partial，至少保留两个完整日；只有 partial 可用时增速归零，不猜。
+- **趋势分类**：`growthTrend` 分 rising / flat / falling，`HeadroomDays` 在持平/回落时停在 365 但不再对外宣称“余量 365 天”，周报、表格、导出统一显示“持平”“回落”。
+- **覆盖率**：周报记录 `coverage` 与 `incomplete`。低于 70% 或全部失败时摘要前置警告，结论第一条要求先修数据源，避免数据源全挂时输出“0 个高风险”的假绿灯。
+- **严格入参**：what-if 与所有写接口使用 `DisallowUnknownFields`，未知字段返回 400 而不是静默忽略。
+- **有界审计**：`task_runs` 完成后裁剪到最近 500 条。
+- **时区可见**：`/api/health` 返回 `timezone` / `timezoneOffsetMinutes` / `timezoneId`；镜像装 `tzdata` 并默认 `TZ=Asia/Shanghai`，容器里“02:00”不再默认是 UTC。
+
 ### 下一步
 
 - 任务历史保留条数与自动清理策略。

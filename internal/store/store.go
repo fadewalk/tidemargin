@@ -512,8 +512,16 @@ func (s *Store) FinishTaskRun(ctx context.Context, run model.TaskRun) error {
 	if n == 0 {
 		return ErrNotFound
 	}
+	// Task history is an audit aid, not an archive: keep it bounded so a
+	// long-running instance does not grow the SQLite file forever.
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM task_runs WHERE id NOT IN (
+		SELECT id FROM task_runs ORDER BY started_at DESC, id DESC LIMIT ?)`, maxTaskRuns)
 	return nil
 }
+
+// maxTaskRuns bounds the task audit table. 500 rows is roughly two years of
+// daily snapshots plus retries.
+const maxTaskRuns = 500
 
 // ListTaskRuns returns newest first.
 func (s *Store) ListTaskRuns(ctx context.Context, limit int) ([]model.TaskRun, error) {
@@ -906,37 +914,37 @@ func ValidateSource(src model.SourceConfig) error {
 // by the API because it needs the store context.
 func ValidateResourceSpec(spec model.ResourceSpec) error {
 	if spec.ID == "" {
-		return errors.New("resource id is required")
+		return errors.New("资源 ID 不能为空")
 	}
 	if spec.Name == "" {
-		return errors.New("resource name is required")
+		return errors.New("资源名称不能为空")
 	}
 	if spec.Domain == "" || spec.Type == "" {
-		return errors.New("domain and type are required")
+		return errors.New("资源域和类型不能为空")
 	}
 	if spec.Total <= 0 {
-		return errors.New("total must be positive")
+		return errors.New("总容量必须大于 0")
 	}
 	if spec.Allocated < 0 {
-		return errors.New("allocated must not be negative")
+		return errors.New("已分配容量不能为负数")
 	}
 	if spec.Unit == "" {
-		return errors.New("unit is required")
+		return errors.New("单位不能为空")
 	}
 	if spec.Threshold.Low < 0 || spec.Threshold.High > 100 || spec.Threshold.Low >= spec.Threshold.High {
-		return errors.New("threshold must satisfy 0 <= low < high <= 100")
+		return errors.New("阈值需满足 0 ≤ 低水位 < 高水位 ≤ 100")
 	}
 	if spec.Threshold.TargetHeadroomDays <= 0 {
-		return errors.New("targetHeadroomDays must be positive")
+		return errors.New("目标余量天数必须大于 0")
 	}
 	if spec.SafetyMargin <= 0 || spec.SafetyMargin > 1 {
-		return errors.New("safetyMargin must be in (0, 1]")
+		return errors.New("安全余量需在 (0, 1] 区间，例如 0.9")
 	}
 	if spec.SourceID == "" && spec.Query != "" {
-		return errors.New("query requires a source")
+		return errors.New("填写查询语句前请先选择数据源")
 	}
 	if spec.SourceID != "" && spec.Query == "" {
-		return errors.New("query is required when a source is selected")
+		return errors.New("选择数据源后必须填写查询语句")
 	}
 	window, err := config.ParseWindow(spec.Window)
 	if err != nil {
@@ -947,7 +955,7 @@ func ValidateResourceSpec(spec model.ResourceSpec) error {
 		return fmt.Errorf("step: %w", err)
 	}
 	if step > window {
-		return errors.New("step must not be larger than window")
+		return errors.New("步长不能大于统计窗口")
 	}
 	return nil
 }
@@ -955,35 +963,35 @@ func ValidateResourceSpec(spec model.ResourceSpec) error {
 // ValidateSettings checks instance-level preferences.
 func ValidateSettings(settings model.Settings) error {
 	if settings.OrgName == "" {
-		return errors.New("orgName is required")
+		return errors.New("组织名称不能为空")
 	}
 	if settings.RefreshSeconds < 5 || settings.RefreshSeconds > 3600 {
-		return errors.New("refreshSeconds must be between 5 and 3600")
+		return errors.New("刷新间隔需在 5–3600 秒之间")
 	}
 	if settings.DefaultTheme != "dark" && settings.DefaultTheme != "light" {
-		return errors.New("defaultTheme must be dark or light")
+		return errors.New("默认主题只能是浅色或深色")
 	}
 	if settings.RetentionDays < 1 || settings.RetentionDays > 3650 {
-		return errors.New("retentionDays must be between 1 and 3650")
+		return errors.New("数据保留天数需在 1–3650 天之间")
 	}
 	if settings.DefaultHeadroom < 1 || settings.DefaultHeadroom > 365 {
-		return errors.New("defaultHeadroomDays must be between 1 and 365")
+		return errors.New("默认目标余量需在 1–365 天之间")
 	}
 	if settings.SnapshotHour < 0 || settings.SnapshotHour > 23 {
-		return errors.New("snapshotHour must be between 0 and 23")
+		return errors.New("每日快照小时需在 0–23 之间")
 	}
 	if settings.ReportHour < 0 || settings.ReportHour > 23 {
-		return errors.New("reportHour must be between 0 and 23")
+		return errors.New("周报生成小时需在 0–23 之间")
 	}
 	switch settings.ReportWebhookKind {
 	case "", "feishu", "slack", "json":
 	default:
-		return errors.New("reportWebhookKind must be feishu, slack, or json")
+		return errors.New("Webhook 类型只能是飞书、Slack 或通用 JSON")
 	}
 	if settings.ReportWebhookEnv != "" {
 		for _, ch := range settings.ReportWebhookEnv {
 			if !(ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9') {
-				return errors.New("reportWebhookEnv must be an upper-case environment variable name")
+				return errors.New("Webhook 环境变量名只能包含大写字母、数字和下划线")
 			}
 		}
 	}

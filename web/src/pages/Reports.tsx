@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Download, ExternalLink, FileText, Play, Printer, RefreshCw, Send } from "lucide-react";
+import { AlertTriangle, Archive, Download, ExternalLink, FileText, Play, Printer, RefreshCw, Send } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import type { Report, ReportArchiveMeta } from "../types";
 import { CapacityBand } from "../components/CapacityBand";
 import { StatusPill } from "../components/StatusPill";
 import { Badge, useToast } from "../components/ui";
-import { formatDays } from "../format";
+import { formatHeadroom } from "../format";
 
 function deliveryTone(status: string): "green" | "red" | "amber" | "neutral" {
   if (status === "sent") return "green";
@@ -94,6 +94,18 @@ export function Reports() {
         <div className="report-summary">{report.summary}</div>
       </div>
 
+      {report.incomplete && (
+        <div className="notice">
+          <AlertTriangle size={15} />
+          <div>
+            <b>数据覆盖不足</b>
+            <span>
+              本期仅 {Math.round((report.coverage ?? 0) * 100)}% 的资源有有效水位，结论不可直接用于决策。请先在「数据源接入」修复失联连接，再重新生成报告。
+            </span>
+          </div>
+        </div>
+      )}
+
       {report.sections.map((s) => (
         <section className="report-section" key={s.title}>
           <h3>{s.title}</h3>
@@ -129,7 +141,7 @@ export function Reports() {
                   <CapacityBand value={r.waterLevel} level={r.level} threshold={r.threshold} />
                 </td>
                 <td className="mono" style={{ color: r.headroomDays <= 7 ? "var(--red)" : "var(--amber)" }}>
-                  {formatDays(r.headroomDays)}
+                  {formatHeadroom(r)}
                 </td>
                 <td className="muted">{r.owner}</td>
               </tr>
