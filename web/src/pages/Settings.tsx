@@ -35,6 +35,7 @@ const defaults: SettingsShape = {
   weeklyReportEnabled: true,
   reportWebhookEnv: "TIDEMARGIN_REPORT_WEBHOOK",
   reportWebhookKind: "feishu",
+  inventorySyncMinutes: 0,
 };
 
 export function Settings() {
@@ -210,6 +211,12 @@ export function Settings() {
                     <Field label="Webhook 环境变量" required hint="只保存变量名，URL 由进程环境注入">
                       <input className="form-input mono" value={form.reportWebhookEnv} onChange={(event) => update("reportWebhookEnv", event.target.value.toUpperCase())} placeholder="TIDEMARGIN_REPORT_WEBHOOK" />
                     </Field>
+                    <Field label="清单自动同步" required hint="分钟；0 = 关闭，5–1440。按间隔对清单类连接执行全量对账">
+                      <div className="input-with-suffix">
+                        <input className="form-input mono" type="number" min={0} max={1440} value={form.inventorySyncMinutes} onChange={(event) => update("inventorySyncMinutes", Number(event.target.value))} />
+                        <span>分钟</span>
+                      </div>
+                    </Field>
                     <Field label="Webhook 类型" hint="决定推送载荷格式">
                       <Segmented
                         value={form.reportWebhookKind}
@@ -233,6 +240,14 @@ export function Settings() {
                       {saving ? <Spinner label="保存中" /> : <><Save size={14} /> 保存调度设置</>}
                     </button>
                   </div>
+                </div>
+              </section>
+
+              <section className="settings-note">
+                <RefreshCw size={17} />
+                <div>
+                  <b>清单同步只做增量对账</b>
+                  <span>定时同步会按 externalId 对齐全量上游对象：新对象创建、变更更新、上游消失的资源打上「已下线」标记而不删除；对象重新出现时标记自动清除。也可以在数据源卡片上手动点「同步」。</span>
                 </div>
               </section>
 

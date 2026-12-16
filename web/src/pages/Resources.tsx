@@ -205,7 +205,10 @@ export function Resources() {
                 {filtered.map((resource) => (
                   <tr key={resource.id} className="clickable" onClick={() => navigate(`/resources/${resource.id}`)}>
                     <td>
-                      <div className="cell-main">{resource.name}</div>
+                      <div className="cell-main">
+                        {resource.name}
+                        {resource.tags.includes("stale") && <Badge tone="amber" subtle>已下线</Badge>}
+                      </div>
                       <div className="cell-sub">{[resource.org.project, resource.org.module].filter(Boolean).join(" / ") || resource.org.group || "未标注"}</div>
                     </td>
                     <td><span className="tag">{domainShort(resource.domain)}</span></td>

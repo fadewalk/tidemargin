@@ -5,6 +5,7 @@ import type {
   ConnectorDescriptor,
   DiscoverResponse,
   ImportResponse,
+  SyncResponse,
   DataSource,
   HealthReport,
   Overview,
@@ -108,6 +109,8 @@ export const api = {
     get<DiscoverResponse>(`/api/connections/${encodeURIComponent(id)}/discover`),
   importDiscovered: (id: string, ids: string[]) =>
     send<ImportResponse>(`/api/connections/${encodeURIComponent(id)}/import`, "POST", { ids }),
+  syncConnection: (id: string) =>
+    send<SyncResponse>(`/api/connections/${encodeURIComponent(id)}/sync`, "POST"),
 
   resourceSpecs: () => get<ResourceSpec[]>("/api/resource-specs"),
   resourceSpec: (id: string) => get<ResourceSpec>(`/api/resource-specs/${encodeURIComponent(id)}`),

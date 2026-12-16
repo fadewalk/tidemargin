@@ -61,4 +61,9 @@ type Settings struct {
 	WeeklyReportEnabled bool   `json:"weeklyReportEnabled"`
 	ReportWebhookEnv    string `json:"reportWebhookEnv"`
 	ReportWebhookKind   string `json:"reportWebhookKind"`
+
+	// InventorySyncMinutes drives the periodic reconciliation of inventory
+	// connections (CMDB / Kubernetes). 0 disables the schedule; a manual sync
+	// and the "发现资源" import path stay available either way.
+	InventorySyncMinutes int `json:"inventorySyncMinutes"`
 }

@@ -46,6 +46,28 @@ There are only four outcomes:
 
 Green "will update" means the row is refreshed in place; red "ID conflict" means an upstream object collided with a manually created resource, and a human has to decide who owns that ID.
 
+## Sync and stale marking
+
+Reconciled import writes "the rows you selected"; sync aligns "everything upstream". Both share the same `externalId` rules and differ only in scope and in what happens to objects that disappear.
+
+- **Manual sync**: the **Sync** button on a source card calls `POST /api/connections/{id}/sync`, reads every upstream object and writes it to the catalog.
+- **Scheduled sync**: set an interval under **Settings → Tasks & reports → Inventory sync** (minutes; 0 disables it, 5–1440). The scheduler checks once a minute and syncs every enabled inventory connection when due; each run lands in the task center as "Scheduled inventory sync".
+
+Sync adds two states on top of the four reconciliation outcomes:
+
+| Case | Rule | Action |
+|---|---|---|
+| Stale | Carries `origin:<connection>` and its `externalId` starts with `<connection>:`, but is absent from this upstream response | Append the `stale` tag; never delete. The catalog shows "offline" |
+| Revived | A `stale` object shows up upstream again | Update in place and remove the `stale` tag |
+
+![Catalog after reconciliation and sync](/screenshots/cmdb-sync.png)
+
+Boundaries:
+
+- A row whose `externalId` was edited by hand no longer starts with `<connection>:` and is never marked stale.
+- Manually created resources have no `origin:` tag and are never touched by sync.
+- `stale` is an ordinary tag: searchable, ignored by water-level math, and it neither disables nor deletes the evidence chain. Retiring the resource stays a human decision.
+
 ## Connecting a source
 
 1. Open **Sources → Connector catalog** and pick **Generic inventory / CMDB**.
@@ -112,7 +134,7 @@ CMDB integration is a chain with an owner, not a one-off click. Five rules worth
 2. **Rehearse before production.** Run discovery against a test database first and check new/conflict counts before writing production.
 3. **Conflicts are human decisions.** The system never overwrites manual resources. Resolve by changing the local ID, or by confirming the manual row is obsolete and deleting it. Do not "fix" a conflict by editing `externalId`.
 4. **Rename is an update.** Re-run discovery after an upstream rename. History and reviews stay attached to the same row; deleting and recreating loses the evidence chain.
-5. **Retire with stale, not delete.** This release does not delete automatically. Objects that disappear upstream stay in the catalog until a human retires them. Incremental sync with stale marking is planned.
+5. **Retire with stale, not delete.** Nothing is deleted automatically. Objects that disappear upstream get the `stale` tag from sync and stay in the catalog until a human retires or removes them.
 
 ## Explicit non-goals
 

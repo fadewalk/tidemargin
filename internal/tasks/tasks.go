@@ -23,6 +23,10 @@ const (
 	SnapshotKind = "snapshot_daily"
 	// ReportKind generates and archives the weekly capacity review.
 	ReportKind = "report_weekly"
+	// InventorySyncKind reconciles inventory connections on a schedule. Each
+	// scheduled run writes one row per source so a failing CMDB is visible in
+	// the task history.
+	InventorySyncKind = "inventory_sync"
 	// DefaultHour is the local server hour for the daily snapshot job.
 	DefaultHour = 2
 )

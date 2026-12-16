@@ -699,6 +699,8 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 			out.ReportWebhookEnv = value
 		case "reportWebhookKind":
 			out.ReportWebhookKind = value
+		case "inventorySyncMinutes":
+			out.InventorySyncMinutes, _ = strconv.Atoi(value)
 		}
 	}
 	return out, rows.Err()
@@ -715,16 +717,17 @@ func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) (mode
 	}
 	defer tx.Rollback()
 	values := map[string]string{
-		"orgName":             settings.OrgName,
-		"refreshSeconds":      strconv.Itoa(settings.RefreshSeconds),
-		"defaultTheme":        settings.DefaultTheme,
-		"retentionDays":       strconv.Itoa(settings.RetentionDays),
-		"defaultHeadroomDays": strconv.Itoa(settings.DefaultHeadroom),
-		"snapshotHour":        strconv.Itoa(settings.SnapshotHour),
-		"reportHour":          strconv.Itoa(settings.ReportHour),
-		"weeklyReportEnabled": strconv.FormatBool(settings.WeeklyReportEnabled),
-		"reportWebhookEnv":    settings.ReportWebhookEnv,
-		"reportWebhookKind":   settings.ReportWebhookKind,
+		"orgName":              settings.OrgName,
+		"refreshSeconds":       strconv.Itoa(settings.RefreshSeconds),
+		"defaultTheme":         settings.DefaultTheme,
+		"retentionDays":        strconv.Itoa(settings.RetentionDays),
+		"defaultHeadroomDays":  strconv.Itoa(settings.DefaultHeadroom),
+		"snapshotHour":         strconv.Itoa(settings.SnapshotHour),
+		"reportHour":           strconv.Itoa(settings.ReportHour),
+		"weeklyReportEnabled":  strconv.FormatBool(settings.WeeklyReportEnabled),
+		"reportWebhookEnv":     settings.ReportWebhookEnv,
+		"reportWebhookKind":    settings.ReportWebhookKind,
+		"inventorySyncMinutes": strconv.Itoa(settings.InventorySyncMinutes),
 	}
 	for key, value := range values {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)
@@ -956,8 +959,11 @@ func ValidateResourceSpec(spec model.ResourceSpec) error {
 	if spec.Domain == "" || spec.Type == "" {
 		return errors.New("资源域和类型不能为空")
 	}
-	if spec.Total <= 0 {
-		return errors.New("总容量必须大于 0")
+	// Total 0 means "ownership only" for inventory-discovered resources (a
+	// namespace without a quota, a CMDB row without capacity); water-level
+	// math guards against dividing by it. Negative numbers are still invalid.
+	if spec.Total < 0 {
+		return errors.New("总容量不能为负数")
 	}
 	if spec.Allocated < 0 {
 		return errors.New("已分配容量不能为负数")
@@ -1021,6 +1027,9 @@ func ValidateSettings(settings model.Settings) error {
 	case "", "feishu", "slack", "json":
 	default:
 		return errors.New("Webhook 类型只能是飞书、Slack 或通用 JSON")
+	}
+	if settings.InventorySyncMinutes != 0 && (settings.InventorySyncMinutes < 5 || settings.InventorySyncMinutes > 1440) {
+		return errors.New("清单自动同步间隔需为 0（关闭）或 5–1440 分钟")
 	}
 	if settings.ReportWebhookEnv != "" {
 		for _, ch := range settings.ReportWebhookEnv {

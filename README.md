@@ -50,7 +50,7 @@ TideMargin 的判断是：**预测是商品，评审不是。** 产品重心放�
 - **容量模型**：CPU、内存、磁盘、Redis、MySQL、Ceph、GPU、MQ、对象存储和自定义域。
 - **历史快照**：每日聚合写入 SQLite，保留策略生效；趋势与预测使用历史数据，数据源抖动不丢证据。
 - **任务与报告**：任务中心记录每日快照、每周周报、重试与手动运行；周报先归档再推送 Webhook，可下载历史 Markdown / HTML。
-- **接入方式**：Prometheus / VictoriaMetrics 多源；SQLite 资源目录；Kubernetes 与通用清单（CMDB）发现，字段映射式接入，不绑定厂商。
+- **接入方式**：Prometheus / VictoriaMetrics 多源；SQLite 资源目录；Kubernetes 与通用清单（CMDB）发现、全量同步与定时对账（上游消失标 `stale`），字段映射式接入，不绑定厂商。
 - **评审闭环**：`draft → pending → approved / rejected → executed`，状态变更落审计。
 - **身份权限**：本地账号、LDAP / AD、HttpOnly 会话、`admin / editor / viewer` RBAC、用户与审计管理。
 - **管理台**：总览、资源、评审、周报、数据源、设置、用户与权限，深浅主题。

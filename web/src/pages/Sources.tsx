@@ -50,7 +50,9 @@ export function Sources() {
   const [deleting, setDeleting] = useState<SourceView | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [testingId, setTestingId] = useState("");
+  const [syncingId, setSyncingId] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const canSync = can("resources:manage");
 
   useEffect(() => {
     api.connectors().then(setConnectors).catch(() => setConnectors([]));
@@ -82,6 +84,22 @@ export function Sources() {
       toast(err instanceof Error ? err.message : String(err), "error");
     } finally {
       setTestingId("");
+    }
+  };
+
+  const syncSource = async (source: SourceView) => {
+    setSyncingId(source.config.id);
+    try {
+      const result = await api.syncConnection(source.config.id);
+      await refresh();
+      toast(
+        `${source.name} 同步完成：新建 ${result.created.length} · 更新 ${result.updated.length} · 下线 ${result.markedStale.length} · 跳过 ${result.skipped.length}`,
+        "success",
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), "error");
+    } finally {
+      setSyncingId("");
     }
   };
 
@@ -216,6 +234,11 @@ export function Sources() {
                         {source.capabilities.includes("inventory") && (
                           <button className="btn btn-ghost btn-sm" onClick={() => setDiscovering(source)}>
                             <Radar size={13} /> 发现资源
+                          </button>
+                        )}
+                        {source.capabilities.includes("inventory") && canSync && (
+                          <button className="btn btn-ghost btn-sm" onClick={() => syncSource(source)} disabled={syncingId === source.config.id}>
+                            <RefreshCw size={13} className={syncingId === source.config.id ? "spin" : ""} /> 同步
                           </button>
                         )}
                         <button className="btn btn-ghost btn-sm" onClick={() => openEdit(source)}>

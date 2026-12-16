@@ -41,6 +41,7 @@ function formatHour(hour: number) {
 function taskLabel(kind: string) {
   if (kind === "report_weekly") return "每周容量周报";
   if (kind === "snapshot_daily") return "每日容量快照";
+  if (kind === "inventory_sync") return "清单定时同步";
   return kind;
 }
 

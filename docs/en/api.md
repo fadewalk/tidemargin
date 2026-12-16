@@ -125,17 +125,20 @@ Approval and rejection require `reviews:approve`, currently granted to `admin` o
 | POST | `/api/connections/{id}/test` | `sources:manage` | test a saved source |
 | GET | `/api/connections/{id}/discover` | `view` | list upstream resource candidates (Kubernetes or generic inventory) |
 | POST | `/api/connections/{id}/import` | `resources:manage` | reconcile selected candidates by `externalId` |
+| POST | `/api/connections/{id}/sync` | `resources:manage` | reconcile everything; tag vanished objects `stale` |
 | POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 | GET/POST | `/api/resource-specs` | `view` / `resources:manage` | resource catalog |
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
 | GET | `/api/settings` | `view` | instance settings |
 | PUT | `/api/settings` | `settings:manage` | update settings |
 
-Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv` and `reportWebhookKind`. Schedule changes take effect on the next tick without a restart.
+Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv`, `reportWebhookKind` and `inventorySyncMinutes` (0 = off, 5–1440 minutes). Schedule changes take effect on the next tick without a restart.
 
 Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
 
 Discovery returns `{sourceId, discoveredAt, specs, existingIds, existingExternalIds}`: `existingIds` are occupied local IDs, `existingExternalIds` are upstream identities already reconciled, which lets the UI separate new rows from updates and ID conflicts. Import takes `{ids: []}` (max 500) and returns `{created, updated, skipped[]}`.
+
+Sync returns `{sourceId, syncedAt, created, updated, skipped[], markedStale[]}`. It shares reconciliation with import but walks every upstream object; a resource tagged `origin:<connection>` whose `externalId` starts with `<connection>:` and is missing from the response gets the `stale` tag (never deleted), and the tag clears when the object returns.
 
 Three rules are deliberate: the server **re-runs `Discover` instead of trusting the submitted specs**, so a client cannot invent capacity; **identity is reconciled by `externalId`**, so a rename updates the same row and a local ID owned by a different upstream identity is rejected with `skipped[].reason`; and imported resources keep `sourceId` empty, so usage still has to come from a metrics binding.
 

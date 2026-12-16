@@ -323,6 +323,7 @@ export interface Settings {
   weeklyReportEnabled: boolean;
   reportWebhookEnv: string;
   reportWebhookKind: "feishu" | "slack" | "json" | string;
+  inventorySyncMinutes: number;
 }
 
 export interface ReportArchiveMeta {
@@ -352,6 +353,15 @@ export interface ImportResponse {
   created: ResourceSpec[];
   updated: ResourceSpec[];
   skipped: ImportSkip[];
+}
+
+export interface SyncResponse {
+  sourceId: string;
+  syncedAt: string;
+  created: ResourceSpec[];
+  updated: ResourceSpec[];
+  skipped: ImportSkip[];
+  markedStale: ResourceSpec[];
 }
 
 export interface BuildInfo {

@@ -24,17 +24,18 @@ import (
 	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.12.1"
+const Version = "0.13.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
 type Server struct {
-	provider        model.Provider
-	store           *store.Store
-	registry        *connector.Registry
-	auth            *auth.Service
-	taskRunner      *tasks.Runner
-	reportScheduler *reportScheduler
+	provider           model.Provider
+	store              *store.Store
+	registry           *connector.Registry
+	auth               *auth.Service
+	taskRunner         *tasks.Runner
+	reportScheduler    *reportScheduler
+	inventoryScheduler *inventoryScheduler
 }
 
 // New returns a read-only Server. A nil provider falls back to the synthetic
@@ -62,6 +63,7 @@ func NewManaged(provider model.Provider, st *store.Store, reg *connector.Registr
 			server.taskRunner = tasks.NewRunner(refresher, st)
 		}
 		server.reportScheduler = newReportScheduler(server)
+		server.inventoryScheduler = newInventoryScheduler(server)
 	}
 	return server
 }
@@ -129,6 +131,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/connections/{id}/test", s.require(auth.PermManageSources, s.testStoredConnection))
 	mux.Handle("GET /api/connections/{id}/discover", s.require(auth.PermView, s.discoverConnection))
 	mux.Handle("POST /api/connections/{id}/import", s.require(auth.PermManageResources, s.importDiscovered))
+	mux.Handle("POST /api/connections/{id}/sync", s.require(auth.PermManageResources, s.syncConnection))
 	mux.Handle("POST /api/resource-specs", s.require(auth.PermManageResources, s.createResourceSpec))
 	mux.Handle("PUT /api/resource-specs/{id}", s.require(auth.PermManageResources, s.updateResourceSpec))
 	mux.Handle("DELETE /api/resource-specs/{id}", s.require(auth.PermManageResources, s.deleteResourceSpec))

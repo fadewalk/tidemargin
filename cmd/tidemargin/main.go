@@ -95,6 +95,7 @@ func main() {
 		runner.StartScheduler(context.Background(), settings.SnapshotHour)
 	}
 	server.StartReportScheduler(context.Background())
+	server.StartInventoryScheduler(context.Background())
 	server.WithAuth(authService).Register(mux)
 	mux.Handle("/", spaHandler{fs: fs, files: http.FileServer(fs)})
 

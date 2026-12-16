@@ -343,3 +343,125 @@ func TestDiscoverRejectsMetricsOnlySource(t *testing.T) {
 		t.Fatalf("expected an explanatory error, got %+v", body)
 	}
 }
+
+// TestInventorySyncStaleAndRevive covers the Sync path: every upstream object
+// is reconciled, vanished objects are tagged stale (never deleted), and the
+// tag clears again when the object returns.
+func TestInventorySyncStaleAndRevive(t *testing.T) {
+	upstream := &fakeCMDB{}
+	upstream.set([]map[string]any{
+		{"id": 201, "name": "vm-order-01", "cpu_total": 16, "cpu_allocated": 9, "owner": "张三"},
+		{"id": 202, "name": "vm-order-02", "cpu_total": 8, "cpu_allocated": 3, "owner": "李四"},
+	})
+	server := httptest.NewServer(upstream)
+	defer server.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.UpsertSource(context.Background(), model.SourceConfig{
+		ID: "cmdb", Name: "资产清单", Kind: "http-inventory", URL: server.URL + "/hosts",
+		Timeout: "2s", Enabled: true,
+		Options: map[string]string{
+			"itemsPath": "data.items", "idPath": "id", "namePath": "name",
+			"totalPath": "cpu_total", "allocatedPath": "cpu_allocated", "ownerPath": "owner",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A local-only resource must never be touched by a sync.
+	if _, err := st.UpsertResourceSpec(context.Background(), model.ResourceSpec{
+		ID: "local-only", Name: "人工资源", Domain: "vm", Type: "host", Unit: "vCPU", Total: 4,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	api.NewManaged(nil, st, connector.DefaultRegistry()).Register(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	type syncOut struct {
+		Created []model.ResourceSpec `json:"created"`
+		Updated []model.ResourceSpec `json:"updated"`
+		Skipped []struct {
+			ID     string `json:"id"`
+			Reason string `json:"reason"`
+		} `json:"skipped"`
+		MarkedStale []model.ResourceSpec `json:"markedStale"`
+	}
+
+	var first syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &first)
+	if len(first.Created) != 2 || len(first.Updated) != 0 || len(first.MarkedStale) != 0 {
+		t.Fatalf("first sync = %+v", first)
+	}
+	var second syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &second)
+	if len(second.Created) != 0 || len(second.Updated) != 0 || len(second.Skipped) != 2 {
+		t.Fatalf("second sync must be a no-op: %+v", second)
+	}
+
+	// An upstream object without a capacity ceiling still syncs its ownership;
+	// it must not fail the whole run.
+	upstream.set([]map[string]any{
+		{"id": 201, "name": "vm-order-01", "cpu_total": 16, "cpu_allocated": 9, "owner": "张三"},
+		{"id": 202, "name": "vm-order-02", "cpu_total": 0, "cpu_allocated": 5, "owner": "李四"},
+	})
+	var noQuota syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &noQuota)
+	if len(noQuota.Updated) != 1 || noQuota.Updated[0].Total != 0 || noQuota.Updated[0].Owner != "李四" {
+		t.Fatalf("quota-less object must still sync ownership: %+v", noQuota)
+	}
+
+	// vm-order-02 vanishes upstream.
+	upstream.set([]map[string]any{
+		{"id": 201, "name": "vm-order-01", "cpu_total": 16, "cpu_allocated": 9, "owner": "张三"},
+	})
+	var third syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &third)
+	if len(third.MarkedStale) != 1 || third.MarkedStale[0].ID != "cmdb-202" {
+		t.Fatalf("vanished object must be marked stale: %+v", third)
+	}
+	if !hasTagForTest(third.MarkedStale[0].Tags, "stale") {
+		t.Fatalf("stale tag missing: %+v", third.MarkedStale[0].Tags)
+	}
+	// Syncing again must not re-mark or count the same resource twice.
+	var fourth syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &fourth)
+	if len(fourth.MarkedStale) != 0 || len(fourth.Updated) != 0 {
+		t.Fatalf("stale must be idempotent: %+v", fourth)
+	}
+
+	// It comes back with a new name: the row is updated in place and revived.
+	upstream.set([]map[string]any{
+		{"id": 201, "name": "vm-order-01", "cpu_total": 16, "cpu_allocated": 9, "owner": "张三"},
+		{"id": 202, "name": "vm-order-02-reborn", "cpu_total": 12, "cpu_allocated": 3, "owner": "李四"},
+	})
+	var fifth syncOut
+	doJSON(t, srv.URL+"/api/connections/cmdb/sync", http.MethodPost, nil, http.StatusOK, &fifth)
+	if len(fifth.Updated) != 1 || fifth.Updated[0].ID != "cmdb-202" {
+		t.Fatalf("revived object must update in place: %+v", fifth)
+	}
+	if hasTagForTest(fifth.Updated[0].Tags, "stale") || fifth.Updated[0].Name != "vm-order-02-reborn" {
+		t.Fatalf("revived object still stale: %+v", fifth.Updated[0])
+	}
+	local, err := st.GetResourceSpec(context.Background(), "local-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasTagForTest(local.Tags, "stale") {
+		t.Fatal("local-only resource must not be marked stale")
+	}
+}
+
+func hasTagForTest(tags []string, want string) bool {
+	for _, tag := range tags {
+		if tag == want {
+			return true
+		}
+	}
+	return false
+}

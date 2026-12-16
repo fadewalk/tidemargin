@@ -241,7 +241,9 @@ func mergeDiscovered(existing, incoming model.ResourceSpec) model.ResourceSpec {
 	merged.Total = incoming.Total
 	merged.Allocated = incoming.Allocated
 	merged.Unit = incoming.Unit
-	merged.Tags = appendUnique(existing.Tags, incoming.Tags...)
+	// Reappearing upstream clears the stale flag stamped by sync; the rest of
+	// the operator's tags stay untouched.
+	merged.Tags = appendUnique(removeTag(existing.Tags, "stale"), incoming.Tags...)
 	if merged.ExternalID == "" {
 		merged.ExternalID = incoming.ExternalID
 	}
@@ -269,6 +271,26 @@ func sameResourceSpec(a, b model.ResourceSpec) bool {
 		}
 	}
 	return true
+}
+
+func hasTag(tags []string, target string) bool {
+	for _, tag := range tags {
+		if tag == target {
+			return true
+		}
+	}
+	return false
+}
+
+func removeTag(tags []string, drop string) []string {
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if tag == drop || strings.TrimSpace(tag) == "" {
+			continue
+		}
+		out = append(out, tag)
+	}
+	return out
 }
 
 func appendUnique(base []string, extra ...string) []string {
