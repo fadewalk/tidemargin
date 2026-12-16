@@ -355,6 +355,58 @@ export interface ImportResponse {
   skipped: ImportSkip[];
 }
 
+export interface CsvMapping {
+  id: string;
+  name: string;
+  domain: string;
+  type: string;
+  total: string;
+  allocated: string;
+  unit: string;
+  group: string;
+  project: string;
+  env: string;
+  module: string;
+  owner: string;
+  tags: string;
+}
+
+export interface CsvRequest {
+  csv: string;
+  filename: string;
+  source: string;
+  mapping: CsvMapping;
+}
+
+export interface CsvRowSkip {
+  row: number;
+  reason: string;
+}
+
+export interface CsvPreviewResponse {
+  sourceId: string;
+  sourceName: string;
+  columns: string[];
+  rowCount: number;
+  suggestedMapping: CsvMapping;
+  specs: ResourceSpec[];
+  existingIds: string[];
+  existingExternalIds: string[];
+  markedStale: ResourceSpec[];
+  skippedRows: CsvRowSkip[];
+}
+
+export interface CsvImportResponse {
+  sourceId: string;
+  sourceName: string;
+  importedAt: string;
+  created: ResourceSpec[];
+  updated: ResourceSpec[];
+  skipped: ImportSkip[];
+  markedStale: ResourceSpec[];
+  skippedRows: CsvRowSkip[];
+}
+
 export interface SyncResponse {
   sourceId: string;
   syncedAt: string;

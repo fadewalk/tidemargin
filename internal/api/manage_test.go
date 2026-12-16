@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.13.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.14.0" {
 		t.Fatalf("health = %+v", health)
 	}
 

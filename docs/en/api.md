@@ -140,6 +140,8 @@ Discovery returns `{sourceId, discoveredAt, specs, existingIds, existingExternal
 
 Sync returns `{sourceId, syncedAt, created, updated, skipped[], markedStale[]}`. It shares reconciliation with import but walks every upstream object; a resource tagged `origin:<connection>` whose `externalId` starts with `<connection>:` and is missing from the response gets the `stale` tag (never deleted), and the tag clears when the object returns.
 
+The CSV endpoints accept `{csv, filename?, source?, mapping}` where `mapping` holds column names for `id,name,domain,type,total,allocated,unit,group,project,env,module,owner,tags`. `preview` without `mapping.id` returns only `{columns, rowCount, suggestedMapping}`; with it, it adds `{sourceId, sourceName, specs, existingIds, existingExternalIds, markedStale, skippedRows[]}`. `import` requires `mapping.id` and returns `{sourceId, sourceName, importedAt, created, updated, skipped[], markedStale, skippedRows[]}`.
+
 Three rules are deliberate: the server **re-runs `Discover` instead of trusting the submitted specs**, so a client cannot invent capacity; **identity is reconciled by `externalId`**, so a rename updates the same row and a local ID owned by a different upstream identity is rejected with `skipped[].reason`; and imported resources keep `sourceId` empty, so usage still has to come from a metrics binding.
 
 ## Users and audit

@@ -93,22 +93,11 @@ func (s *Server) runInventorySync(ctx context.Context, src model.SourceConfig, c
 		}
 	}
 
-	// Only rows this connection owns can go stale: they carry its origin tag
-	// and its externalId prefix. A row whose identity was edited by hand (or
-	// adopted from somewhere else) is left alone.
-	originTag := "origin:" + src.ID
-	prefix := src.ID + ":"
 	all, err := s.store.ListResourceSpecs(ctx)
 	if err != nil {
 		return out, err
 	}
-	for _, spec := range all {
-		if !hasTag(spec.Tags, originTag) || hasTag(spec.Tags, "stale") {
-			continue
-		}
-		if spec.ExternalID == "" || !strings.HasPrefix(spec.ExternalID, prefix) || seen[spec.ExternalID] {
-			continue
-		}
+	for _, spec := range staleCandidates(all, src.ID, seen) {
 		updated := spec
 		updated.Tags = appendUnique(spec.Tags, "stale")
 		saved, err := s.store.UpsertResourceSpec(ctx, updated)
@@ -124,6 +113,27 @@ func (s *Server) runInventorySync(ctx context.Context, src model.SourceConfig, c
 		}
 	}
 	return out, nil
+}
+
+// staleCandidates lists rows this connection owns that are absent from the
+// latest upstream snapshot. Ownership means the origin tag plus an externalId
+// carrying the connection prefix: a row whose identity was edited by hand (or
+// adopted from somewhere else) is left alone, and an already-stale row is not
+// returned again.
+func staleCandidates(all []model.ResourceSpec, sourceID string, seen map[string]bool) []model.ResourceSpec {
+	originTag := "origin:" + sourceID
+	prefix := sourceID + ":"
+	out := []model.ResourceSpec{}
+	for _, spec := range all {
+		if !hasTag(spec.Tags, originTag) || hasTag(spec.Tags, "stale") {
+			continue
+		}
+		if spec.ExternalID == "" || !strings.HasPrefix(spec.ExternalID, prefix) || seen[spec.ExternalID] {
+			continue
+		}
+		out = append(out, spec)
+	}
+	return out
 }
 
 // inventoryScheduler runs runInventorySync for every enabled inventory

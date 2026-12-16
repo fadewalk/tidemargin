@@ -6,6 +6,9 @@ import type {
   DiscoverResponse,
   ImportResponse,
   SyncResponse,
+  CsvPreviewResponse,
+  CsvImportResponse,
+  CsvRequest,
   DataSource,
   HealthReport,
   Overview,
@@ -111,6 +114,10 @@ export const api = {
     send<ImportResponse>(`/api/connections/${encodeURIComponent(id)}/import`, "POST", { ids }),
   syncConnection: (id: string) =>
     send<SyncResponse>(`/api/connections/${encodeURIComponent(id)}/sync`, "POST"),
+  previewCSV: (body: CsvRequest) =>
+    send<CsvPreviewResponse>("/api/inventory/csv/preview", "POST", body),
+  importCSV: (body: CsvRequest) =>
+    send<CsvImportResponse>("/api/inventory/csv/import", "POST", body),
 
   resourceSpecs: () => get<ResourceSpec[]>("/api/resource-specs"),
   resourceSpec: (id: string) => get<ResourceSpec>(`/api/resource-specs/${encodeURIComponent(id)}`),

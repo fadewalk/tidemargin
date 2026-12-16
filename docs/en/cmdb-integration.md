@@ -68,6 +68,18 @@ Boundaries:
 - Manually created resources have no `origin:` tag and are never touched by sync.
 - `stale` is an ordinary tag: searchable, ignored by water-level math, and it neither disables nor deletes the evidence chain. Retiring the resource stays a human decision.
 
+## CSV fallback import
+
+Systems with no API that can only export a spreadsheet can use **CSV import** at the top right of **Sources**: upload a UTF-8 or GBK `.csv`, or paste text into the drawer (limits: 5 MB / 5000 rows).
+
+- **Automatic mapping**: comma, tab and semicolon delimiters and BOM-prefixed Excel exports are detected; column headers are matched in Chinese and English (asset ID, hostname, domain, type, total, allocated, business group, project, env, owner, tags, and so on) and every mapping can be adjusted in the drawer. Only one column is mandatory — a stable ID; unmapped fields fall back to defaults (`vm` / `host` / `vCPU` / "unassigned").
+- **Same reconciliation as sync**: the source identity is derived from the file name (or the source name you enter) as `csv-<slug>`, and each row is keyed by `externalId = <source>:csv:<stable ID>`. Re-importing the same source creates new rows, updates renamed ones, marks absent ones `stale`, and revives them when they return. Manual resources and ID conflicts are never overwritten.
+- **Preview before write**: the drawer shows new / will-update / no-quota / will-be-stale counts plus skipped row numbers and reasons (missing ID, duplicate ID, non-numeric capacity) before you commit.
+- **Format notes**: capacity accepts thousands separators (`"1,024"`); tags may be separated by comma, semicolon, pipe or the Chinese enumeration comma; an empty capacity is treated as 0 (ownership only, excluded from water-level math).
+- **Full-list semantics**: every import is treated as the complete inventory for that source. The export must contain every object you want to keep, or previously imported rows missing from it are marked offline.
+
+![Importing inventory from CSV: auto-mapping, reconciliation preview and skipped rows](/screenshots/csv-import.png)
+
 ## Connecting a source
 
 1. Open **Sources → Connector catalog** and pick **Generic inventory / CMDB**.
@@ -140,7 +152,6 @@ CMDB integration is a chain with an owner, not a one-off click. Five rules worth
 
 - **No vendor plugin marketplace.** Signing, deep nesting or non-JSON protocols wait until a second real request appears.
 - **No write-back.** No tickets, no CMDB edits, no autoscaling.
-- **No CSV fallback in this release.** Systems without an API can export to a read-only JSON endpoint; direct CSV import is a candidate.
 - **No automatic deletion.** Disappearing upstream is not the same as being decommissioned.
 
 ## Known limits

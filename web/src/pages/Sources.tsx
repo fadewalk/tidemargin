@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CircleDashed,
   Database,
+  FileSpreadsheet,
   FlaskConical,
   Radar,
   LockKeyhole,
@@ -23,6 +24,7 @@ import { useInstance } from "../instance";
 import type { ConnectorDescriptor, SourceView } from "../types";
 import { ConnectorIcon, capabilityLabel, connectorStatusLabel, kindLabel, statusLabel } from "../components/connector-meta";
 import { ConnectionForm } from "../components/ConnectionForm";
+import { CSVImportDrawer } from "../components/CSVImportDrawer";
 import { DiscoverDrawer } from "../components/DiscoverDrawer";
 import {
   Badge,
@@ -47,6 +49,7 @@ export function Sources() {
   const [editing, setEditing] = useState<SourceView | null>(null);
   const [initialKind, setInitialKind] = useState<string | undefined>();
   const [discovering, setDiscovering] = useState<SourceView | null>(null);
+  const [csvOpen, setCsvOpen] = useState(false);
   const [deleting, setDeleting] = useState<SourceView | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [testingId, setTestingId] = useState("");
@@ -143,6 +146,11 @@ export function Sources() {
           </p>
         </div>
         <div className="page-actions">
+          {canSync && (
+            <button className="btn btn-ghost" onClick={() => setCsvOpen(true)}>
+              <FileSpreadsheet size={14} /> CSV 导入
+            </button>
+          )}
           {canManage ? (
             <>
               <button className="btn btn-ghost" onClick={refreshAll} disabled={refreshing}>
@@ -320,6 +328,14 @@ export function Sources() {
           ))}
         </div>
       )}
+
+      <CSVImportDrawer
+        open={csvOpen}
+        onClose={() => setCsvOpen(false)}
+        onImported={async () => {
+          await refresh();
+        }}
+      />
 
       <DiscoverDrawer
         open={Boolean(discovering)}

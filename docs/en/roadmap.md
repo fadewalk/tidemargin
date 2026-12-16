@@ -24,7 +24,7 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 ### Connector depth
 
 1. Kubernetes API / kube-state-metrics: discover namespaces and requests/limits.
-2. CMDB adapters: BlueKing CMDB, NetBox, CSV ownership import.
+2. CMDB adapters: BlueKing CMDB, NetBox.
 3. Cloud monitoring: CloudWatch, Azure Monitor, GCP, Alibaba Cloud.
 4. MySQL / Redis / Ceph: reuse existing exporters.
 5. ITSM: create a change ticket after approval and write back the execution result.
