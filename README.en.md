@@ -65,16 +65,20 @@ make build
 # open http://localhost:8787
 ```
 
-The first start imports `capacity.example.yaml` into a fresh database with example resources, then asks you to create the first administrator in the browser. **Finish setup locally before exposing the instance.**
+The first start imports `capacity.example.yaml` into a fresh database with example resources and prints a one-time setup token in the startup log (or pin it with `TIDEMARGIN_SETUP_TOKEN`), then asks you to enter that token and create the first administrator in the browser.
 
-Docker:
+Docker / one-command demo:
 
 ```bash
 docker build -t tidemargin .
 docker run --rm -p 8787:8787 -v tidemargin-data:/data tidemargin
+
+# or try the full demo: Prometheus with 30 days of synthetic metrics + TideMargin
+docker compose -f docker-compose.demo.yml up -d --build
+# open http://127.0.0.1:8787, setup token: tidemargin-demo
 ```
 
-See [deployment](https://fadewalk.github.io/tidemargin/en/deployment.html) for LDAP, reverse proxy and backups.
+Kubernetes uses `deploy/helm/tidemargin`. See [deployment](https://fadewalk.github.io/tidemargin/en/deployment.html) for LDAP, reverse proxy, Helm and backups.
 
 ## Documentation
 

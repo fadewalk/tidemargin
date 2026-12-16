@@ -19,13 +19,14 @@ make build
 
 打开 `http://localhost:8787`。
 
-首次启动会做两件事：
+首次启动会做三件事：
 
 1. 在空数据库中导入 `capacity.example.yaml`，所以第一屏有 8 个示例资源，不是空壳。
-2. 引导创建第一个管理员账号。
+2. 在启动日志里打印一次性初始化令牌：`first run: ... setup token: <随机令牌> ...`。
+3. 引导创建第一个管理员账号，表单会要求填入这个令牌。也可以用 `TIDEMARGIN_SETUP_TOKEN=change-me ./bin/tidemargin` 预先指定。
 
-::: warning 先完成初始化，再暴露端口
-`/api/auth/setup` 只在用户表为空时可用。任何能访问实例的人都可能抢注首个管理员。请先在本机或受信网络完成初始化。
+::: tip 初始化受令牌保护
+`/api/auth/setup` 只在用户表为空时可用，并且必须带正确令牌；初始化完成后该入口自动关闭。即便如此，仍建议先在受信网络完成初始化，生产环境前面加 HTTPS 反向代理。
 :::
 
 ## 数据写到哪里
@@ -48,7 +49,7 @@ cp capacity.example.yaml capacity.yaml
 
 ## 创建第一个管理员
 
-打开页面后按引导填写用户名、显示名和密码。密码至少 10 位，使用 bcrypt（cost 12）存储。
+打开页面后，填入启动日志里的初始化令牌（或 `TIDEMARGIN_SETUP_TOKEN` 指定的值），再填用户名、显示名和密码。密码至少 10 位，使用 bcrypt（cost 12）存储。
 
 初始化完成后：
 
@@ -72,7 +73,16 @@ cp capacity.example.yaml capacity.yaml
 
 ## 本地 Prometheus 演示数据
 
-仓库自带 30 天回填脚本和 Prometheus 配置：
+最省事的是 Compose 一键 demo（自动回填 30 天合成指标 + 示例资源目录）：
+
+```bash
+docker compose -f docker-compose.demo.yml up -d --build
+# 打开 http://127.0.0.1:8787，初始化令牌：tidemargin-demo
+```
+
+重置：`docker compose -f docker-compose.demo.yml down -v`。
+
+也可以手动回填，仓库自带 30 天回填脚本和 Prometheus 配置：
 
 ```bash
 python3 deploy/prometheus/gen_seed.py > /tmp/tidemargin-seed.om

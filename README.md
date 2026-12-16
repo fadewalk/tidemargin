@@ -65,16 +65,20 @@ make build
 # open http://localhost:8787
 ```
 
-首次启动会用 `capacity.example.yaml` 初始化数据库与示例资源目录，随后在浏览器创建第一个管理员。**请先在本机完成初始化，再把实例暴露到网络。**
+首次启动会用 `capacity.example.yaml` 初始化数据库与示例资源目录，并在启动日志里打印一次性初始化令牌（也可用 `TIDEMARGIN_SETUP_TOKEN` 预先指定），在浏览器填入令牌后创建第一个管理员。
 
-Docker：
+Docker / 一键 demo：
 
 ```bash
 docker build -t tidemargin .
 docker run --rm -p 8787:8787 -v tidemargin-data:/data tidemargin
+
+# 或者直接看效果：Prometheus 30 天合成数据 + TideMargin
+docker compose -f docker-compose.demo.yml up -d --build
+# 打开 http://127.0.0.1:8787，初始化令牌：tidemargin-demo
 ```
 
-更多配置、LDAP、反向代理和备份见[部署文档](https://fadewalk.github.io/tidemargin/deployment.html)。
+Kubernetes 使用 `deploy/helm/tidemargin`。更多配置、LDAP、反向代理、Helm 和备份见[部署文档](https://fadewalk.github.io/tidemargin/deployment.html)。
 
 ## 文档
 
@@ -94,6 +98,6 @@ docker run --rm -p 8787:8787 -v tidemargin-data:/data tidemargin
 
 ## 安全与许可
 
-生产部署请在前面加 HTTPS 反向代理，先完成管理员初始化再暴露端口。安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要直接开公开 issue。
+生产部署请在前面加 HTTPS 反向代理；首次初始化受一次性令牌保护。安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，不要直接开公开 issue。
 
 Apache-2.0，见 [LICENSE](LICENSE)。

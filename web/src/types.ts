@@ -474,6 +474,7 @@ export interface User {
 
 export interface AuthStatus {
   setupRequired: boolean;
+  setupTokenRequired?: boolean;
   authenticated: boolean;
   authDisabled?: boolean;
   ldapEnabled: boolean;

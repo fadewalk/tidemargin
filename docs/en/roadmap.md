@@ -12,13 +12,14 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 - **Daily snapshots**: per-resource P95/Max water level, retention enforcement, history-aware trend and forecast, and a resource history table.
 - **Task operations**: a persisted task-run log, configurable daily snapshot hour with three retries, and a manual run path from the task center.
 - **Report delivery**: dynamic ISO-week reports, scheduled Monday generation, archive with Markdown/HTML, and Feishu / Slack / generic-JSON webhooks.
+- **Safe bootstrap**: one-time setup token (pinned via `TIDEMARGIN_SETUP_TOKEN` or generated and logged at startup) plus login failure throttling.
+- **Kubernetes and demo**: Helm chart, multi-arch GHCR image, verified Docker/Compose setup and a one-command demo stack with seeded Prometheus.
 
 ## Next
 
 ### Operational depth
 
 - PostgreSQL store implementation for multi-instance deployments.
-- Helm chart and Kubernetes manifests.
 
 ### Connector depth
 
@@ -33,7 +34,6 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 - LDAP group → role mapping.
 - Approval groups by project/domain.
 - OIDC / OAuth2 for enterprise SSO.
-- First-run setup token or loopback-only setup.
 
 ## Non-goals
 

@@ -137,8 +137,8 @@ export const api = {
   authStatus: () => get<AuthStatus>("/api/auth/status"),
   login: (username: string, password: string, remember: boolean) =>
     send<{ user: User; expiresAt: string }>("/api/auth/login", "POST", { username, password, remember }),
-  setup: (username: string, displayName: string, password: string) =>
-    send<{ user: User; expiresAt: string }>("/api/auth/setup", "POST", { username, displayName, password }),
+  setup: (username: string, displayName: string, password: string, setupToken: string) =>
+    send<{ user: User; expiresAt: string }>("/api/auth/setup", "POST", { username, displayName, password, setupToken }),
   logout: () => send<void>("/api/auth/logout", "POST"),
 
   users: () => get<User[]>("/api/users"),

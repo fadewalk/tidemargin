@@ -3,9 +3,12 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,12 +78,13 @@ func sameOrigin(r *http.Request) bool {
 }
 
 type authStatusView struct {
-	SetupRequired bool              `json:"setupRequired"`
-	Authenticated bool              `json:"authenticated"`
-	AuthDisabled  bool              `json:"authDisabled,omitempty"`
-	LDAPEnabled   bool              `json:"ldapEnabled"`
-	User          *model.User       `json:"user,omitempty"`
-	Permissions   []auth.Permission `json:"permissions,omitempty"`
+	SetupRequired      bool              `json:"setupRequired"`
+	SetupTokenRequired bool              `json:"setupTokenRequired,omitempty"`
+	Authenticated      bool              `json:"authenticated"`
+	AuthDisabled       bool              `json:"authDisabled,omitempty"`
+	LDAPEnabled        bool              `json:"ldapEnabled"`
+	User               *model.User       `json:"user,omitempty"`
+	Permissions        []auth.Permission `json:"permissions,omitempty"`
 }
 
 func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +99,7 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	view := authStatusView{SetupRequired: required, LDAPEnabled: s.auth.LDAPEnabled()}
 	if required {
+		view.SetupTokenRequired = s.auth.SetupTokenRequired()
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
@@ -122,6 +127,7 @@ type setupRequest struct {
 	Username    string `json:"username"`
 	DisplayName string `json:"displayName"`
 	Password    string `json:"password"`
+	SetupToken  string `json:"setupToken"`
 }
 
 func (s *Server) authSetup(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +139,7 @@ func (s *Server) authSetup(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	result, err := s.auth.Setup(r.Context(), req.Username, req.DisplayName, req.Password, r.UserAgent(), clientIP(r))
+	result, err := s.auth.Setup(r.Context(), req.Username, req.DisplayName, req.Password, req.SetupToken, r.UserAgent(), clientIP(r))
 	if err != nil {
 		s.writeAuthError(w, err)
 		return
@@ -157,11 +163,25 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	key := loginThrottleKey(r, req.Username)
+	if retry, ok := s.loginLimiter.allow(key); !ok {
+		seconds := int(math.Ceil(retry.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeErrorCode(w, http.StatusTooManyRequests, fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", seconds), "rate_limited")
+		return
+	}
 	result, err := s.auth.Login(r.Context(), req.Username, req.Password, req.Remember, r.UserAgent(), clientIP(r))
 	if err != nil {
+		if errors.Is(err, auth.ErrUnauthorized) {
+			s.loginLimiter.fail(key)
+		}
 		s.writeAuthError(w, err)
 		return
 	}
+	s.loginLimiter.reset(key)
 	s.setSessionCookie(w, r, result)
 	writeJSON(w, http.StatusOK, map[string]any{"user": result.User, "expiresAt": result.ExpiresAt})
 }
@@ -314,6 +334,8 @@ func (s *Server) writeAuthError(w http.ResponseWriter, err error) {
 		writeErrorCode(w, http.StatusConflict, "实例尚未初始化", "setup_required")
 	case errors.Is(err, auth.ErrUnauthorized):
 		writeErrorCode(w, http.StatusUnauthorized, "用户名或密码错误", "invalid_credentials")
+	case errors.Is(err, auth.ErrSetupToken):
+		writeErrorCode(w, http.StatusForbidden, "初始化令牌不正确，请查看服务启动日志或 TIDEMARGIN_SETUP_TOKEN", "setup_token_invalid")
 	case errors.Is(err, auth.ErrForbidden):
 		writeErrorCode(w, http.StatusForbidden, "当前角色没有此操作权限", "forbidden")
 	case errors.Is(err, auth.ErrConflict):

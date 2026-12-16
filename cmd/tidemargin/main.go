@@ -34,6 +34,7 @@ func main() {
 	_ = flag.String("prometheus-user", os.Getenv("TIDEMARGIN_PROMETHEUS_USER"), "deprecated; use usernameEnv on a managed source")
 	_ = flag.String("prometheus-password", os.Getenv("TIDEMARGIN_PROMETHEUS_PASSWORD"), "deprecated; use passwordEnv on a managed source")
 	refresh := flag.Duration("refresh", 0, "override the cached refresh interval; 0 uses the saved setting")
+	setupToken := flag.String("setup-token", os.Getenv("TIDEMARGIN_SETUP_TOKEN"), "token required for the first-run administrator setup; empty generates one and prints it to the log")
 	flag.Parse()
 
 	st, err := store.Open(*dbPath)
@@ -82,9 +83,25 @@ func main() {
 		fs = http.FS(web.Dist())
 	}
 
-	authService := auth.New(st, auth.Config{LDAP: auth.LDAPConfigFromEnv()})
+	setupTokenValue := strings.TrimSpace(*setupToken)
+	generatedSetupToken := ""
+	if setupTokenValue == "" {
+		if users, err := st.CountUsers(context.Background()); err == nil && users == 0 {
+			token, err := auth.GenerateSetupToken()
+			if err != nil {
+				log.Fatalf("generate setup token: %v", err)
+			}
+			setupTokenValue = token
+			generatedSetupToken = token
+		}
+	}
+	authService := auth.New(st, auth.Config{LDAP: auth.LDAPConfigFromEnv(), SetupToken: setupTokenValue})
 	if setup, _ := authService.SetupRequired(context.Background()); setup {
-		log.Printf("first run: open the web UI to create the initial administrator (LDAP=%v)", authService.LDAPEnabled())
+		if generatedSetupToken != "" {
+			log.Printf("first run: open the web UI and create the initial administrator; setup token: %s (set TIDEMARGIN_SETUP_TOKEN or -setup-token to pin it)", generatedSetupToken)
+		} else {
+			log.Printf("first run: open the web UI and create the initial administrator with the configured setup token (LDAP=%v)", authService.LDAPEnabled())
+		}
 	}
 	go cleanupSessions(authService)
 

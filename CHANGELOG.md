@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.16.0 — 2026-12-16
+
+这一版把“敢暴露、装得上、跑得起来”补齐：首次初始化有一次性令牌，登录失败有限流，提供 Helm chart、GHCR 镜像和一条命令的本地 demo。
+
+### Added
+
+- **首次初始化令牌**：`POST /api/auth/setup` 新增 `setupToken` 字段。`TIDEMARGIN_SETUP_TOKEN` / `-setup-token` 可预先指定；未配置时二进制在首次启动且尚无账号时生成随机令牌并打印到启动日志（`setup token: ...`）。`/api/auth/status` 在待初始化时返回 `setupTokenRequired: true`；缺失或错误令牌返回 `403 setup_token_invalid`。前端初始化表单在需要时显示令牌输入框。
+- **登录失败限流**：同一账号 + 连接来源 IP（`RemoteAddr`，不信任 `X-Forwarded-For`）5 分钟内失败 5 次后返回 `429` 与 `Retry-After`；成功登录清零该账号计数，内存计数重启清空。
+- **Helm chart**：`deploy/helm/tidemargin` 包含 Deployment / Service / PVC / ServiceAccount / Ingress / NOTES；默认单副本 `Recreate`、1Gi PVC、非 root（uid/gid/fsGroup 10001）、只读根文件系统、`/api/health` 探针、`extraEnv` / `extraEnvFrom` 注入 Secret。
+- **镜像发布与部署加固**：新增 `.github/workflows/release-image.yml`，tag 推送时构建并发布多架构（amd64 / arm64）镜像到 `ghcr.io/fadewalk/tidemargin`。Dockerfile 固定运行用户为 uid/gid 10001、增加 `HEALTHCHECK`、Go 构建支持 `GOPROXY` build-arg；`.dockerignore` 排除本地数据库、`capacity.yaml` 与 `.env`。
+- **一键 demo**：`docker-compose.demo.yml` 启动 seed 容器（生成 30 天合成指标）→ Prometheus（回填 90 天保留）→ TideMargin（自动导入示例资源目录），仅绑定 `127.0.0.1`，初始化令牌 `tidemargin-demo`；配套 `deploy/demo/prometheus.yml` 与 `deploy/demo/capacity.demo.yaml`。
+
+### Fixed
+
+- Helm 模板在无 `podAnnotations` 时不再渲染空 `annotations:` 键。
+
 ## v0.15.0 — 2026-12-16
 
 这一版把“导入完资源却还是无数据”的断层接上：用模板给一批资源批量绑定指标查询；同时把任务历史保留条数变成可配置项。

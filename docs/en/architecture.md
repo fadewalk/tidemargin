@@ -87,6 +87,8 @@ The UI renders the source form from `ConfigFields`. A `planned` connector is vis
 - Local accounts and LDAP both produce a server-side session.
 - LDAP uses service bind (optional), a unique user search, then a user bind to verify the password.
 - Writes require a same-origin `Origin`.
+- First-run setup requires a one-time setup token (`TIDEMARGIN_SETUP_TOKEN` / `-setup-token`, or a random token printed at startup); missing or wrong tokens return `403 setup_token_invalid`.
+- Failed logins are throttled per account + connecting peer: five failures in five minutes return `429` with `Retry-After`.
 - The final enabled admin cannot be demoted, disabled or deleted.
 - Review transitions append to the timeline and write an audit event.
 
@@ -112,7 +114,7 @@ v0.10 adds no pages; it fixes numbers that looked right but were not:
 - **Trend classes.** `growthTrend` is `rising`, `flat` or `falling`. Headroom stays capped at 365 for flat/falling resources, but the UI, weekly report and exports say "flat" / "falling" instead of claiming a year of runway.
 - **Coverage.** Each report carries `coverage` and `incomplete`. Below 70% (or with every source down) the summary leads with a warning and the first conclusion asks you to fix the source, so a dead Prometheus can no longer produce a green "0 resources at high water".
 - **Strict input.** what-if and every write endpoint use `DisallowUnknownFields`; an unknown field is a 400, not a silently ignored parameter that still yields a verdict.
-- **Bounded audit.** `task_runs` is trimmed to the latest 500 rows when a run finishes.
+- **Bounded audit.** `task_runs` is trimmed to `settings.taskHistoryLimit` (default 500, 50–5000) when a run finishes, and pruned immediately when settings are saved.
 - **Visible timezone.** `/api/health` returns `timezone`, `timezoneOffsetMinutes` and `timezoneId`; the image installs `tzdata` and defaults to `TZ=Asia/Shanghai`, so "02:00" in a container is no longer 02:00 UTC by accident.
 
 ## Build and run

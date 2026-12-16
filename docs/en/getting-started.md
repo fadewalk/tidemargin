@@ -22,10 +22,11 @@ Open `http://localhost:8787`.
 On first start TideMargin:
 
 1. imports `capacity.example.yaml` into the empty database, so the first screen has eight sample resources;
-2. asks you to create the first administrator.
+2. prints a one-time setup token in the startup log: `first run: ... setup token: <random token> ...`;
+3. asks you to create the first administrator; the setup form requires that token. You can pin it ahead of time with `TIDEMARGIN_SETUP_TOKEN=change-me ./bin/tidemargin`.
 
-::: warning Finish setup before exposing the port
-`/api/auth/setup` works only while the user table is empty. Anyone who can reach the instance could claim the first admin account. Complete setup locally or on a trusted network first.
+::: tip Setup is token-protected
+`/api/auth/setup` works only while the user table is empty and requires the correct token; the endpoint closes after setup completes. Still complete setup on a trusted network and put HTTPS in front in production.
 :::
 
 ## Where data lives
@@ -46,7 +47,7 @@ cp capacity.example.yaml capacity.yaml
 
 ## First administrator
 
-Use the browser setup flow. Passwords are at least 10 characters and stored as bcrypt hashes (cost 12).
+Use the browser setup flow: enter the setup token from the startup log (or `TIDEMARGIN_SETUP_TOKEN`), then username, display name and password. Passwords are at least 10 characters and stored as bcrypt hashes (cost 12).
 
 After setup:
 
@@ -70,7 +71,16 @@ Use “Test connection” before saving. Resources bind the source by `sourceId`
 
 ## Local demo data
 
-The repository includes a 30-day backfill script and Prometheus config:
+The fastest path is the Compose demo (30 days of synthetic metrics plus the example catalog):
+
+```bash
+docker compose -f docker-compose.demo.yml up -d --build
+# open http://127.0.0.1:8787, setup token: tidemargin-demo
+```
+
+Reset with `docker compose -f docker-compose.demo.yml down -v`.
+
+Or backfill manually with the bundled 30-day script and Prometheus config:
 
 ```bash
 python3 deploy/prometheus/gen_seed.py > /tmp/tidemargin-seed.om

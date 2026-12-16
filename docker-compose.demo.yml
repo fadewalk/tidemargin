@@ -1,0 +1,73 @@
+# One-command local demo: Prometheus seeded with 30 days of synthetic metrics,
+# plus TideMargin with the example resource catalog bound to it.
+#
+#   docker compose -f docker-compose.demo.yml up -d --build
+#   open http://127.0.0.1:8787
+#   first-run setup token: tidemargin-demo
+#
+# Everything binds to 127.0.0.1. To reset, run `docker compose -f docker-compose.demo.yml down -v`.
+
+services:
+  seed:
+    image: python:3.12-alpine
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - python3 /seed/gen_seed.py > /seed-data/seed.om
+    volumes:
+      - ./deploy/prometheus/gen_seed.py:/seed/gen_seed.py:ro
+      - seed-data:/seed-data
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -f /prometheus/.seeded ]; then
+          promtool tsdb create-blocks-from openmetrics /seed-data/seed.om /prometheus &&
+            touch /prometheus/.seeded
+        fi
+        exec /bin/prometheus \
+          --config.file=/etc/prometheus/prometheus.yml \
+          --storage.tsdb.path=/prometheus \
+          --storage.tsdb.retention.time=90d \
+          --web.listen-address=0.0.0.0:9090
+    volumes:
+      - prom-data:/prometheus
+      - seed-data:/seed-data:ro
+      - ./deploy/demo/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  tidemargin:
+    build:
+      context: .
+      args:
+        # Override locally if proxy.golang.org is slow, e.g. GOPROXY=https://goproxy.cn,direct
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - tidemargin-data:/data
+      - ./deploy/demo/capacity.demo.yaml:/app/capacity.demo.yaml:ro
+    environment:
+      TZ: Asia/Shanghai
+      TIDEMARGIN_SETUP_TOKEN: tidemargin-demo
+    command: ["-config", "/app/capacity.demo.yaml"]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  seed-data:
+  prom-data:
+  tidemargin-data:

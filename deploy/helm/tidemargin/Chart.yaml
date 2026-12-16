@@ -1,0 +1,19 @@
+apiVersion: v2
+name: tidemargin
+description: Cross-domain capacity review - water level, headroom days, evidence chain and review workflow
+type: application
+version: 0.16.0
+appVersion: "0.16.0"
+home: https://github.com/fadewalk/tidemargin
+sources:
+  - https://github.com/fadewalk/tidemargin
+keywords:
+  - capacity
+  - sre
+  - prometheus
+  - sqlite
+maintainers:
+  - name: fadewalk
+    url: https://github.com/fadewalk
+annotations:
+  artifacthub.io/license: Apache-2.0

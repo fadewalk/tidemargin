@@ -1,0 +1,21 @@
+TideMargin {{ .Chart.AppVersion }} is being installed as release "{{ .Release.Name }}".
+
+1. Forward the UI to your machine:
+
+   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "tidemargin.fullname" . }} 8787:{{ .Values.service.port }}
+
+2. Open http://127.0.0.1:8787 and create the first administrator.
+{{- if dig "TIDEMARGIN_SETUP_TOKEN" "" .Values.env }}
+   Use the setup token configured in TIDEMARGIN_SETUP_TOKEN.
+{{- else }}
+   While no account exists, the setup token is printed in the pod log:
+
+   kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ include "tidemargin.fullname" . }} | grep -i "setup token"
+{{- end }}
+
+{{- if and (gt (int .Values.replicaCount) 1) .Values.persistence.enabled }}
+
+WARNING: TideMargin stores state in SQLite (single writer). replicaCount > 1
+with persistence enabled is not supported unless your volume handles SQLite
+locking safely.
+{{- end }}

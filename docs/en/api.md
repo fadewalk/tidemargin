@@ -13,11 +13,21 @@ JSON over HTTP, same-origin by default, authenticated with an HttpOnly cookie. E
 |---|---|---|---|
 | GET | `/api/health` | public | mode, storage, managed, version, timezone, timezoneOffsetMinutes, timezoneId |
 | GET | `/metrics` | public | TideMargin Prometheus metrics |
-| GET | `/api/auth/status` | public | setup state, session state, LDAP enabled |
-| POST | `/api/auth/setup` | empty user table | create the first administrator |
-| POST | `/api/auth/login` | public | local or LDAP login |
+| GET | `/api/auth/status` | public | setup state, `setupTokenRequired`, session state, LDAP enabled |
+| POST | `/api/auth/setup` | empty user table | create the first administrator; requires `setupToken` |
+| POST | `/api/auth/login` | public | local or LDAP login; returns `429` + `Retry-After` after 5 failures for the same account + peer within 5 minutes |
 | POST | `/api/auth/logout` | session | revoke the session |
 | GET | `/api/auth/me` | session | current user and permissions |
+
+First-run setup (the token comes from the startup log line `setup token: ...`, or from `TIDEMARGIN_SETUP_TOKEN` / `-setup-token`):
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/setup \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","displayName":"Platform admin","password":"change-me-please","setupToken":"<setup-token>"}'
+```
+
+A missing or wrong token returns `403 setup_token_invalid`; once the user table is non-empty the endpoint returns `409`.
 
 ```bash
 curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
@@ -25,7 +35,7 @@ curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
   -d '{"username":"admin","password":"change-me-please","remember":true}'
 ```
 
-Sessions last 12 hours, or 7 days with `remember: true`.
+Sessions last 12 hours, or 7 days with `remember: true`. Failed logins are counted per account + connecting peer; after 5 failures within 5 minutes the endpoint returns `429` with `Retry-After` (seconds). Counters are in memory and reset on restart.
 
 ## Capacity
 

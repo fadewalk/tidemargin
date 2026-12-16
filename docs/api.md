@@ -13,19 +13,21 @@ TideMargin 的 API 是 JSON over HTTP，默认同源、Cookie 会话认证。除
 |---|---|---|---|
 | GET | `/api/health` | 公开 | 健康检查，返回 mode / storage / managed / version / timezone / timezoneOffsetMinutes / timezoneId |
 | GET | `/metrics` | 公开 | TideMargin 自身 Prometheus 指标 |
-| GET | `/api/auth/status` | 公开 | 初始化状态、登录状态、LDAP 是否启用 |
-| POST | `/api/auth/setup` | 仅空用户表 | 创建第一个管理员 |
-| POST | `/api/auth/login` | 公开 | 本地或 LDAP 登录 |
+| GET | `/api/auth/status` | 公开 | 初始化状态、是否需要初始化令牌（`setupTokenRequired`）、登录状态、LDAP 是否启用 |
+| POST | `/api/auth/setup` | 仅空用户表 | 创建第一个管理员，需带 `setupToken` |
+| POST | `/api/auth/login` | 公开 | 本地或 LDAP 登录；同账号 + 来源 IP 5 分钟内失败 5 次后返回 `429` 与 `Retry-After` |
 | POST | `/api/auth/logout` | 登录 | 注销并删除会话 |
 | GET | `/api/auth/me` | 登录 | 当前用户与权限点 |
 
-首次初始化：
+首次初始化（令牌来自启动日志的 `setup token: ...`，或 `TIDEMARGIN_SETUP_TOKEN` / `-setup-token` 指定的值）：
 
 ```bash
 curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/setup \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","displayName":"平台管理员","password":"change-me-please"}'
+  -d '{"username":"admin","displayName":"平台管理员","password":"change-me-please","setupToken":"<setup-token>"}'
 ```
+
+令牌缺失或错误返回 `403` 与 `setup_token_invalid`；用户表非空后该接口一律返回 `409`。
 
 登录：
 
@@ -35,7 +37,7 @@ curl -i -c cookies.txt -X POST http://localhost:8787/api/auth/login \
   -d '{"username":"admin","password":"change-me-please","remember":true}'
 ```
 
-后续请求带上 `-b cookies.txt`。会话默认 12 小时；`remember: true` 延长到 7 天。
+后续请求带上 `-b cookies.txt`。会话默认 12 小时；`remember: true` 延长到 7 天。登录失败按“账号 + 连接来源 IP”计数，5 分钟内失败 5 次后返回 `429` 与 `Retry-After`（秒）；限流基于内存，重启清零。
 
 ## 容量与报表
 

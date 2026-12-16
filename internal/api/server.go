@@ -24,7 +24,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.15.0"
+const Version = "0.16.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -36,6 +36,7 @@ type Server struct {
 	taskRunner         *tasks.Runner
 	reportScheduler    *reportScheduler
 	inventoryScheduler *inventoryScheduler
+	loginLimiter       *loginLimiter
 }
 
 // New returns a read-only Server. A nil provider falls back to the synthetic
@@ -44,7 +45,7 @@ func New(provider model.Provider) *Server {
 	if provider == nil {
 		provider = demo.Provider{}
 	}
-	return &Server{provider: provider, registry: connector.DefaultRegistry()}
+	return &Server{provider: provider, registry: connector.DefaultRegistry(), loginLimiter: newLoginLimiter(defaultLoginMaxFailures, defaultLoginWindow)}
 }
 
 // NewManaged wires the SQLite store and connector registry, enabling the
@@ -57,7 +58,7 @@ func NewManaged(provider model.Provider, st *store.Store, reg *connector.Registr
 	if reg == nil {
 		reg = connector.DefaultRegistry()
 	}
-	server := &Server{provider: provider, store: st, registry: reg}
+	server := &Server{provider: provider, store: st, registry: reg, loginLimiter: newLoginLimiter(defaultLoginMaxFailures, defaultLoginWindow)}
 	if st != nil {
 		if refresher, ok := provider.(tasks.Provider); ok {
 			server.taskRunner = tasks.NewRunner(refresher, st)

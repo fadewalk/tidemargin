@@ -24,12 +24,17 @@ type authHarness struct {
 
 func newAuthHarness(t *testing.T) *authHarness {
 	t.Helper()
+	return newAuthHarnessWithConfig(t, auth.Config{})
+}
+
+func newAuthHarnessWithConfig(t *testing.T, cfg auth.Config) *authHarness {
+	t.Helper()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	svc := auth.New(st, auth.Config{})
+	svc := auth.New(st, cfg)
 	mux := http.NewServeMux()
 	api.NewManaged(demo.Provider{}, st, nil).WithAuth(svc).Register(mux)
 	srv := httptest.NewServer(mux)
@@ -182,4 +187,72 @@ func userID(t *testing.T, h *authHarness, username string) string {
 	}
 	t.Fatalf("user %s not found", username)
 	return ""
+}
+
+func TestAuthSetupTokenRequired(t *testing.T) {
+	h := newAuthHarnessWithConfig(t, auth.Config{SetupToken: "bootstrap-secret"})
+	client := newClient(t)
+
+	status, raw := doAuthJSON(t, client, http.MethodGet, h.server.URL+"/api/auth/status", nil)
+	if status != http.StatusOK || !bytes.Contains(raw, []byte(`"setupTokenRequired":true`)) {
+		t.Fatalf("status with setup token = %d %s", status, raw)
+	}
+	if status, raw := doAuthJSON(t, client, http.MethodPost, h.server.URL+"/api/auth/setup", map[string]string{
+		"username": "admin", "password": "Test-Only-Passphrase-42",
+	}); status != http.StatusForbidden || !bytes.Contains(raw, []byte("setup_token_invalid")) {
+		t.Fatalf("setup without token = %d %s", status, raw)
+	}
+	if status, raw := doAuthJSON(t, client, http.MethodPost, h.server.URL+"/api/auth/setup", map[string]string{
+		"username": "admin", "password": "Test-Only-Passphrase-42", "setupToken": "wrong",
+	}); status != http.StatusForbidden {
+		t.Fatalf("setup with wrong token = %d %s", status, raw)
+	}
+	if status, raw := doAuthJSON(t, client, http.MethodPost, h.server.URL+"/api/auth/setup", map[string]string{
+		"username": "admin", "displayName": "管理员", "password": "Test-Only-Passphrase-42", "setupToken": "bootstrap-secret",
+	}); status != http.StatusCreated {
+		t.Fatalf("setup with token = %d %s", status, raw)
+	}
+}
+
+func TestLoginRateLimited(t *testing.T) {
+	h := newAuthHarness(t)
+	admin := newClient(t)
+	if status, raw := doAuthJSON(t, admin, http.MethodPost, h.server.URL+"/api/auth/setup", map[string]string{
+		"username": "admin", "password": "Test-Only-Passphrase-42",
+	}); status != http.StatusCreated {
+		t.Fatalf("setup = %d %s", status, raw)
+	}
+	if status, _ := doAuthJSON(t, admin, http.MethodPost, h.server.URL+"/api/auth/logout", nil); status != http.StatusNoContent {
+		t.Fatalf("logout = %d", status)
+	}
+
+	attacker := newClient(t)
+	for i := 0; i < 5; i++ {
+		if status, _ := doAuthJSON(t, attacker, http.MethodPost, h.server.URL+"/api/auth/login", map[string]string{
+			"username": "admin", "password": "wrong-password",
+		}); status != http.StatusUnauthorized {
+			t.Fatalf("wrong attempt %d = %d, want 401", i+1, status)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodPost, h.server.URL+"/api/auth/login", bytes.NewReader([]byte(`{"username":"admin","password":"Test-Only-Passphrase-42"}`)))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := attacker.Do(req)
+	if err != nil {
+		t.Fatalf("blocked login: %v", err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusTooManyRequests || !bytes.Contains(raw, []byte("rate_limited")) {
+		t.Fatalf("blocked login = %d %s, want 429 rate_limited", res.StatusCode, raw)
+	}
+	if res.Header.Get("Retry-After") == "" {
+		t.Fatal("429 response must carry Retry-After")
+	}
+	// The limiter is per account: a different username is still allowed through
+	// to credential verification (and fails with 401, not 429).
+	if status, _ := doAuthJSON(t, attacker, http.MethodPost, h.server.URL+"/api/auth/login", map[string]string{
+		"username": "someone-else", "password": "wrong-password",
+	}); status != http.StatusUnauthorized {
+		t.Fatalf("other username = %d, want 401", status)
+	}
 }

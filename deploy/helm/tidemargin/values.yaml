@@ -1,0 +1,131 @@
+# TideMargin Helm values.
+# SQLite is a single-writer store: keep replicaCount at 1 unless you provide a
+# shared volume you have verified with SQLite locking.
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/fadewalk/tidemargin
+  # Defaults to Chart.appVersion when empty.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+# The image runs as uid/gid 10001. fsGroup makes a freshly mounted volume
+# writable by that user on most storage drivers.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+  seccompProfile:
+    type: RuntimeDefault
+
+# Recreate avoids two pods holding the same ReadWriteOnce SQLite file during
+# an upgrade. Switch to RollingUpdate only if persistence is disabled.
+strategy:
+  type: Recreate
+
+service:
+  type: ClusterIP
+  port: 8787
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: tidemargin.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  # - secretName: tidemargin-tls
+  #   hosts:
+  #     - tidemargin.local
+
+persistence:
+  enabled: true
+  # Use an existing PVC instead of creating one.
+  existingClaim: ""
+  # storageClassName: "-" disables dynamic provisioning.
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+  annotations: {}
+
+# Plain environment values. TZ drives the snapshot and weekly report schedule.
+env:
+  TZ: Asia/Shanghai
+  TIDEMARGIN_DB: /data/tidemargin.db
+  # Pin the first-run bootstrap token instead of reading it from the pod log:
+  # TIDEMARGIN_SETUP_TOKEN: "change-me"
+  # LDAP_ADMIN_USERS etc. are optional; see docs/deployment.md.
+
+# Extra env entries support valueFrom, e.g. Secret-backed credentials for
+# Prometheus or LDAP. Prefer this over putting secrets in env above.
+extraEnv: []
+  # - name: PROM_USER
+  #   valueFrom:
+  #     secretKeyRef:
+  #       name: tidemargin-secrets
+  #       key: prom-user
+  # - name: TIDEMARGIN_LDAP_BIND_PASSWORD
+  #   valueFrom:
+  #     secretKeyRef:
+  #       name: tidemargin-ldap
+  #       key: bind-password
+
+extraEnvFrom: []
+  # - secretRef:
+  #     name: tidemargin-ldap
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 20
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  initialDelaySeconds: 2
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

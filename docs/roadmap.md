@@ -85,9 +85,10 @@
 - [x] 周报定时生成、归档与 Webhook 推送（飞书 / Slack / 通用 JSON）。
 - [x] 快照小时、周报小时、周报开关与 Webhook 配置在线修改。
 - [x] 任务历史保留条数与自动清理策略（`taskHistoryLimit`，默认 500）。
-- [ ] PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
+- [ ] PostgreSQL store 适配。
 - [ ] LDAP group → role 映射、审批组、OIDC / SSO。
-- [ ] 首次初始化 token 或 loopback 限制。
+- [x] 首次初始化令牌（`TIDEMARGIN_SETUP_TOKEN` 或启动日志随机令牌）与登录失败限流。
+- [x] Helm chart、GHCR 多架构镜像、Docker / Compose 实机验证与一键 demo（`docker-compose.demo.yml`）。
 - [ ] 3 个外部团队部署验证；把真实反馈转成 issue。
 
 ## M5 · 可扩展（可选）

@@ -209,9 +209,9 @@ type InventoryConnector interface {
 
 ### 下一步
 
-- PostgreSQL store 与 Helm chart，支撑多实例部署。
+- PostgreSQL store，支撑多实例部署。
 - LDAP group → role 映射、审批组、OIDC / SSO。
-- 首次初始化 token 或 loopback 限制。
+- 绑定模板库与评审包导出。
 
 ### 接入顺序
 
@@ -226,7 +226,7 @@ type InventoryConnector interface {
 - LDAP group → role 映射，替代手工维护 `TIDEMARGIN_LDAP_ADMIN_USERS`。
 - 审批组：按项目/域指定审批人，而不是只有 admin 能批。
 - OIDC / OAuth2 登录，适配企业 SSO。
-- 首次初始化 token 或仅 loopback 限制，降低抢注风险。
+- LDAP group → role 映射，减少手工维护管理员名单。
 
 ## 集成点
 
@@ -246,7 +246,8 @@ type InventoryConnector interface {
 - **最小权限**：Prometheus 只读账号；K8s 只读 ClusterRole；LDAP 只读查询账号。
 - **会话安全**：bcrypt cost 12；HttpOnly + SameSite=Lax Cookie；HTTPS 下自动 `Secure`；停用账号/重置密码撤销全部会话；写请求校验 Origin。
 - **权限边界**：`view` / `sources:manage` / `resources:manage` / `settings:manage` / `users:manage` / `reviews:write` / `reviews:approve` / `audit:read`。
-- **首次初始化**：`/api/auth/setup` 仅在用户表为空时可用；生产部署应先在本机完成初始化，或加反向代理访问控制。
+- **首次初始化**：`/api/auth/setup` 仅在用户表为空时可用，且要求一次性初始化令牌（`TIDEMARGIN_SETUP_TOKEN` 或启动日志随机令牌，缺失/错误返回 `403 setup_token_invalid`）；初始化完成后入口自动关闭。
+- **登录限流**：同一账号 + 连接来源 IP 5 分钟内失败 5 次返回 `429` 与 `Retry-After`；不信任 `X-Forwarded-For`，计数存内存并在成功登录后清零该账号。
 - **审计**：登录、用户变更、评审状态变更写入 `audit_events`；审计表 append-only，当前没有删除接口。
 - **评审时间线**：状态变更通过 API 状态机追加；草稿编辑也会追加“更新评审草稿”，不会静默改写历史。
 - **多租户**：当前不做，避免过早复杂化。

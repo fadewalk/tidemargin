@@ -9,10 +9,11 @@ interface AuthValue {
   permissions: string[];
   ldapEnabled: boolean;
   setupRequired: boolean;
+  setupTokenRequired: boolean;
   authDisabled: boolean;
   can: (permission: Permission) => boolean;
   login: (username: string, password: string, remember: boolean) => Promise<void>;
-  setup: (username: string, displayName: string, password: string) => Promise<void>;
+  setup: (username: string, displayName: string, password: string, setupToken: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -24,6 +25,7 @@ const AuthContext = createContext<AuthValue>({
   permissions: [],
   ldapEnabled: false,
   setupRequired: false,
+  setupTokenRequired: false,
   authDisabled: false,
   can: () => false,
   login: async () => undefined,
@@ -69,8 +71,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus(next);
   }, []);
 
-  const setup = useCallback(async (username: string, displayName: string, password: string) => {
-    await api.setup(username, displayName, password);
+  const setup = useCallback(async (username: string, displayName: string, password: string, setupToken: string) => {
+    await api.setup(username, displayName, password, setupToken);
     const next = await api.authStatus();
     setStatus(next);
   }, []);
@@ -92,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       permissions,
       ldapEnabled: status?.ldapEnabled ?? false,
       setupRequired: status?.setupRequired ?? false,
+      setupTokenRequired: status?.setupTokenRequired ?? false,
       authDisabled: status?.authDisabled ?? false,
       can: (permission) => permissions.includes(permission),
       login,

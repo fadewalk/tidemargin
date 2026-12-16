@@ -24,6 +24,7 @@ var (
 	ErrConflict      = errors.New("user already exists")
 	ErrLastAdmin     = errors.New("cannot remove the last enabled administrator")
 	ErrLDAPDisabled  = errors.New("LDAP is not enabled")
+	ErrSetupToken    = errors.New("invalid setup token")
 )
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{2,31}$`)
@@ -47,6 +48,12 @@ type Config struct {
 	SessionTTL  time.Duration
 	RememberTTL time.Duration
 	LDAP        LDAPConfig
+	// SetupToken protects the first-run administrator bootstrap. When set,
+	// POST /api/auth/setup must present the same token. The binary always sets
+	// it (from TIDEMARGIN_SETUP_TOKEN or a per-process random token printed to
+	// the log) so an exposed fresh instance cannot be claimed by the first
+	// visitor; tests and embedders can leave it empty.
+	SetupToken string
 }
 
 func (c Config) normalized() Config {
@@ -73,6 +80,15 @@ func New(st *store.Store, cfg Config) *Service {
 func (s *Service) Store() *store.Store { return s.store }
 
 func (s *Service) LDAPEnabled() bool { return s.ldap.Enabled() }
+
+// SetupTokenRequired reports whether the first-run bootstrap is guarded by a
+// setup token. The setup form uses it to decide whether to ask for the token.
+func (s *Service) SetupTokenRequired() bool { return s.cfg.SetupToken != "" }
+
+// GenerateSetupToken returns a random, URL-safe first-run setup token.
+func GenerateSetupToken() (string, error) {
+	return randomToken(18)
+}
 
 func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 	n, err := s.store.CountUsers(ctx)
@@ -150,13 +166,16 @@ type LoginResult struct {
 // Setup creates the first administrator. It is the only endpoint that can be
 // called while the user table is empty; afterwards every account goes through
 // Login.
-func (s *Service) Setup(ctx context.Context, username, displayName, password string, ua, ip string) (LoginResult, error) {
+func (s *Service) Setup(ctx context.Context, username, displayName, password, setupToken, ua, ip string) (LoginResult, error) {
 	required, err := s.SetupRequired(ctx)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if !required {
 		return LoginResult{}, ErrConflict
+	}
+	if s.cfg.SetupToken != "" && !constantTimeEqual(strings.TrimSpace(setupToken), s.cfg.SetupToken) {
+		return LoginResult{}, ErrSetupToken
 	}
 	username = strings.TrimSpace(username)
 	if err := validateUsername(username); err != nil {

@@ -30,14 +30,14 @@ func TestSetupLoginSessionAndLogout(t *testing.T) {
 	if err != nil || !required {
 		t.Fatalf("setup required = %v, %v", required, err)
 	}
-	result, err := svc.Setup(ctx, "admin", "平台管理员", "Test-Only-Passphrase-42", "test-agent", "127.0.0.1")
+	result, err := svc.Setup(ctx, "admin", "平台管理员", "Test-Only-Passphrase-42", "", "test-agent", "127.0.0.1")
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	if result.User.Role != model.RoleAdmin || result.Token == "" {
 		t.Fatalf("unexpected setup result: %+v", result)
 	}
-	if _, err := svc.Setup(ctx, "other", "", "Test-Only-Passphrase-42", "", ""); !errors.Is(err, auth.ErrConflict) {
+	if _, err := svc.Setup(ctx, "other", "", "Test-Only-Passphrase-42", "", "", ""); !errors.Is(err, auth.ErrConflict) {
 		t.Fatalf("second setup should be conflict, got %v", err)
 	}
 	if _, err := svc.Login(ctx, "admin", "wrong-password", false, "", ""); !errors.Is(err, auth.ErrUnauthorized) {
@@ -82,7 +82,7 @@ func TestPasswordPolicyAndHashing(t *testing.T) {
 func TestUserCRUDAndLastAdminGuard(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t, auth.Config{})
-	admin, err := svc.Setup(ctx, "admin", "管理员", "Test-Only-Passphrase-42", "", "")
+	admin, err := svc.Setup(ctx, "admin", "管理员", "Test-Only-Passphrase-42", "", "", "")
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestUserCRUDAndLastAdminGuard(t *testing.T) {
 func TestDisableRevokesSessions(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t, auth.Config{})
-	admin, _ := svc.Setup(ctx, "admin", "", "Test-Only-Passphrase-42", "", "")
+	admin, _ := svc.Setup(ctx, "admin", "", "Test-Only-Passphrase-42", "", "", "")
 	viewer, err := svc.CreateUser(ctx, admin.User, "bob", "", "", "Bob-Password-2026", model.RoleViewer)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -146,12 +146,44 @@ func TestDisableRevokesSessions(t *testing.T) {
 func TestExpiredSession(t *testing.T) {
 	ctx := context.Background()
 	svc, _ := newService(t, auth.Config{SessionTTL: 20 * time.Millisecond})
-	setup, err := svc.Setup(ctx, "admin", "", "Test-Only-Passphrase-42", "", "")
+	setup, err := svc.Setup(ctx, "admin", "", "Test-Only-Passphrase-42", "", "", "")
 	if err != nil {
 		t.Fatalf("setup: %v", err)
 	}
 	time.Sleep(40 * time.Millisecond)
 	if _, err := svc.Authenticate(ctx, setup.Token); !errors.Is(err, auth.ErrUnauthorized) {
 		t.Fatalf("expired session should fail, got %v", err)
+	}
+}
+
+func TestSetupTokenProtectsBootstrap(t *testing.T) {
+	ctx := context.Background()
+	svc, _ := newService(t, auth.Config{SetupToken: "one-time-secret"})
+
+	if !svc.SetupTokenRequired() {
+		t.Fatal("SetupTokenRequired should be true when a token is configured")
+	}
+	base := []string{"admin", "管理员", "Test-Only-Passphrase-42"}
+	if _, err := svc.Setup(ctx, base[0], base[1], base[2], "", "", ""); !errors.Is(err, auth.ErrSetupToken) {
+		t.Fatalf("empty setup token = %v, want ErrSetupToken", err)
+	}
+	if _, err := svc.Setup(ctx, base[0], base[1], base[2], "wrong", "", ""); !errors.Is(err, auth.ErrSetupToken) {
+		t.Fatalf("wrong setup token = %v, want ErrSetupToken", err)
+	}
+	if _, err := svc.SetupRequired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if required, _ := svc.SetupRequired(ctx); !required {
+		t.Fatal("failed setup attempts must not create an account")
+	}
+	result, err := svc.Setup(ctx, base[0], base[1], base[2], "  one-time-secret  ", "", "")
+	if err != nil {
+		t.Fatalf("setup with token: %v", err)
+	}
+	if result.User.Role != model.RoleAdmin || result.Token == "" {
+		t.Fatalf("unexpected setup result: %+v", result)
+	}
+	if _, err := svc.Setup(ctx, "other", "", "Test-Only-Passphrase-42", "one-time-secret", "", ""); !errors.Is(err, auth.ErrConflict) {
+		t.Fatalf("setup after bootstrap = %v, want ErrConflict", err)
 	}
 }

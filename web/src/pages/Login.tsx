@@ -77,7 +77,7 @@ function AuthShell({ children, setup }: { children: React.ReactNode; setup?: boo
           </div>
           {children}
           <div className="auth-foot">
-            <span>TideMargin v0.15.0</span>
+            <span>TideMargin v0.16.0</span>
             <span>容量评审 · 不是容量大盘</span>
           </div>
         </div>
@@ -170,7 +170,8 @@ export function LoginPage() {
 }
 
 export function SetupPage() {
-  const { setup } = useAuth();
+  const { setup, setupTokenRequired } = useAuth();
+  const [setupToken, setSetupToken] = useState("");
   const [username, setUsername] = useState("admin");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -181,6 +182,10 @@ export function SetupPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
+    if (setupTokenRequired && !setupToken.trim()) {
+      setError("请输入初始化令牌（见服务启动日志或 TIDEMARGIN_SETUP_TOKEN）");
+      return;
+    }
     if (!username.trim()) {
       setError("请输入管理员用户名");
       return;
@@ -195,7 +200,7 @@ export function SetupPage() {
     }
     setBusy(true);
     try {
-      await setup(username.trim(), displayName.trim(), password);
+      await setup(username.trim(), displayName.trim(), password, setupToken.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : "初始化失败");
     } finally {
@@ -221,6 +226,20 @@ export function SetupPage() {
         </div>
 
         <form onSubmit={submit} className="auth-form">
+          {setupTokenRequired && (
+            <label className="auth-field">
+              <span>初始化令牌 <i className="auth-req">仅首次启动需要</i></span>
+              <div className="auth-input">
+                <KeyRound size={16} />
+                <input
+                  value={setupToken}
+                  onChange={(event) => setSetupToken(event.target.value)}
+                  placeholder="启动日志中的 setup token"
+                  autoComplete="off"
+                />
+              </div>
+            </label>
+          )}
           <div className="auth-two">
             <label className="auth-field">
               <span>用户名</span>
@@ -254,7 +273,7 @@ export function SetupPage() {
         </form>
 
         <div className="auth-note">
-          初始化完成后，这个入口会自动关闭。生产环境请先在本机完成初始化，再暴露端口。
+          初始化令牌打印在服务启动日志里，也可以用 <code>TIDEMARGIN_SETUP_TOKEN</code> 预先指定。初始化完成后，这个入口会自动关闭。
         </div>
       </div>
     </AuthShell>

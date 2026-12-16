@@ -6,8 +6,9 @@ TideMargin enables authentication by default. Only an embedded use that explicit
 
 ### Local accounts
 
-- With an empty user table, `/api/auth/status` returns `setupRequired: true`.
-- The first admin is created through `/api/auth/setup`, which only works while the table is empty.
+- With an empty user table, `/api/auth/status` returns `setupRequired: true` and `setupTokenRequired: true`.
+- The first admin is created through `/api/auth/setup`, which only works while the table is empty and requires `setupToken` in the request body.
+- Token source: `TIDEMARGIN_SETUP_TOKEN` / `-setup-token`. When unset, the binary generates a random token on first start while no account exists and prints it to the log (`setup token: ...`). Missing or wrong tokens return `403 setup_token_invalid`; the endpoint closes after setup completes.
 - Passwords are bcrypt hashes (cost 12), minimum 10 characters.
 - Local accounts **never** fall back to LDAP. If a local username exists, a wrong password is a failure; TideMargin does not retry the same password against the directory.
 
@@ -51,6 +52,7 @@ The last enabled admin cannot be demoted, disabled or deleted. The server enforc
 - Every write validates the same-origin `Origin`.
 - CORS is not opened to `*` by default.
 - Login failures do not disclose whether the account exists.
+- Login throttling: five failures for the same account + connecting peer within five minutes return `429` with `Retry-After`. The peer comes from `RemoteAddr`, never the spoofable `X-Forwarded-For`. A successful login clears only that account's counter. Counters are in memory and reset on restart; behind a reverse proxy this becomes a per-account limit.
 - The audit table is append-only; there is no delete endpoint.
 - Review transitions append to the timeline; draft edits also append an “updated draft” event instead of silently rewriting history.
 
@@ -75,7 +77,7 @@ Admins can read it in **Users & permissions → Audit**, or via `GET /api/audit?
 - **Single tenant**: no multi-tenancy in the current model.
 - **Read-only by default**: TideMargin does not write to monitored systems; executing a review does not call a scaling API.
 - **Least privilege**: read-only Prometheus account, read-only Kubernetes ClusterRole, read-only LDAP search account.
-- **First-run setup**: complete it locally, or protect the instance at the reverse proxy.
+- **First-run setup**: guarded by a one-time setup token; still complete it on a trusted network and keep reverse-proxy access control in front.
 - **HTTPS**: terminate TLS at the proxy and pass `X-Forwarded-Proto`.
 
 Report vulnerabilities privately following [SECURITY.md](https://github.com/fadewalk/tidemargin/blob/main/SECURITY.md). Do not open a public issue.
