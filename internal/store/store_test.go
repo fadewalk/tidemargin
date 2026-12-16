@@ -309,7 +309,7 @@ func TestFinishTaskRunTrimsHistory(t *testing.T) {
 	defer st.Close()
 
 	base := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
-	total := maxTaskRuns + 5
+	total := defaultTaskHistoryLimit + 5
 	for i := 0; i < total; i++ {
 		run := model.TaskRun{
 			ID: fmt.Sprintf("TR-%04d", i), Kind: "snapshot_daily", Trigger: "scheduler",
@@ -328,8 +328,8 @@ func TestFinishTaskRunTrimsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != maxTaskRuns {
-		t.Fatalf("kept %d runs, want %d", len(runs), maxTaskRuns)
+	if len(runs) != defaultTaskHistoryLimit {
+		t.Fatalf("kept %d runs, want %d", len(runs), defaultTaskHistoryLimit)
 	}
 	if runs[0].ID != fmt.Sprintf("TR-%04d", total-1) {
 		t.Fatalf("newest run lost: %+v", runs[0])
@@ -402,5 +402,65 @@ func TestMigrateAddsExternalID(t *testing.T) {
 	got, err := st.GetResourceSpecByExternalID(ctx, "cmdb:host:1001")
 	if err != nil || got.ID != "legacy" {
 		t.Fatalf("lookup by external id: %+v %v", got, err)
+	}
+}
+
+func TestTaskHistoryLimitSetting(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "tidemargin.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	settings, err := st.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.TaskHistoryLimit != defaultTaskHistoryLimit {
+		t.Fatalf("default taskHistoryLimit = %d", settings.TaskHistoryLimit)
+	}
+	settings.TaskHistoryLimit = 10
+	if _, err := st.SaveSettings(ctx, settings); err == nil {
+		t.Fatal("expected validation error for limit below minimum")
+	}
+	settings.TaskHistoryLimit = 50
+	if _, err := st.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+
+	base := time.Date(2026, 2, 1, 2, 0, 0, 0, time.UTC)
+	for i := 0; i < 55; i++ {
+		run := model.TaskRun{
+			ID: fmt.Sprintf("TR-limit-%04d", i), Kind: "snapshot_daily", Trigger: "scheduler",
+			Status: "running", StartedAt: base.Add(time.Duration(i) * time.Hour).Format(time.RFC3339),
+		}
+		if err := st.CreateTaskRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		run.Status = "success"
+		if err := st.FinishTaskRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := st.ListTaskRuns(ctx, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 50 {
+		t.Fatalf("kept %d runs with limit 50, want 50", len(runs))
+	}
+
+	// Lowering the bound prunes on save through PruneTaskRuns.
+	settings.TaskHistoryLimit = 50
+	if _, err := st.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.PruneTaskRuns(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ = st.ListTaskRuns(ctx, 500)
+	if len(runs) != 50 {
+		t.Fatalf("after prune kept %d runs, want 50", len(runs))
 	}
 }

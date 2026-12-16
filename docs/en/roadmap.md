@@ -17,7 +17,6 @@ TideMargin is built in small, verifiable increments. Versions are released as Gi
 
 ### Operational depth
 
-- Task-history retention and cleanup.
 - PostgreSQL store implementation for multi-instance deployments.
 - Helm chart and Kubernetes manifests.
 

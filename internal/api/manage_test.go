@@ -84,7 +84,7 @@ func TestManagedAPI(t *testing.T) {
 		Version string `json:"version"`
 	}
 	doJSON(t, srv.URL+"/api/health", http.MethodGet, nil, http.StatusOK, &health)
-	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.14.0" {
+	if health.Storage != "sqlite" || !health.Managed || health.Version != "0.15.0" {
 		t.Fatalf("health = %+v", health)
 	}
 
@@ -213,8 +213,17 @@ func TestManagedAPI(t *testing.T) {
 	settings.RefreshSeconds = 45
 	settings.RetentionDays = 30
 	doJSON(t, srv.URL+"/api/settings", http.MethodPut, settings, http.StatusOK, &settings)
-	if settings.OrgName != "新组织" || settings.RefreshSeconds != 45 || settings.RetentionDays != 30 {
+	if settings.OrgName != "新组织" || settings.RefreshSeconds != 45 || settings.RetentionDays != 30 || settings.TaskHistoryLimit != 500 {
 		t.Fatalf("saved settings = %+v", settings)
+	}
+	badSettings := settings
+	badSettings.TaskHistoryLimit = 10
+	var settingsErr struct {
+		Error string `json:"error"`
+	}
+	doJSON(t, srv.URL+"/api/settings", http.MethodPut, badSettings, http.StatusBadRequest, &settingsErr)
+	if !strings.Contains(settingsErr.Error, "任务历史") {
+		t.Fatalf("invalid task history limit error = %q", settingsErr.Error)
 	}
 	var retained model.SnapshotHistory
 	doJSON(t, srv.URL+"/api/resources/api/snapshots", http.MethodGet, nil, http.StatusOK, &retained)

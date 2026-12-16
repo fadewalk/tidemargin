@@ -63,7 +63,7 @@ Points in `series` that are still accumulating carry `partial: true`. They are e
 | GET | `/api/report.md` | `view` | current ISO-week Markdown |
 | GET | `/api/report.html` | `view` | current ISO-week standalone HTML |
 
-Manual and scheduled runs share the same task path. A concurrent run of the same task returns `409`.
+Manual and scheduled runs share the same task path. A concurrent run of the same task returns `409`. Finished runs trim `task_runs` to `taskHistoryLimit` newest rows (default 500).
 
 - Daily snapshots run at `snapshotHour` (default 02:00 server-local), catch up once after a restart when today has no successful run, and retry a failed run up to three times.
 - Weekly reports run on Monday at `reportHour` (default 08:00). The report is written to `report_archives` before delivery, then sent according to `reportWebhookKind` (`feishu` / `slack` / `json`). Only the environment variable name `reportWebhookEnv` is stored; the URL is injected at deploy time. With no URL, the report is archived without delivery.
@@ -128,11 +128,14 @@ Approval and rejection require `reviews:approve`, currently granted to `admin` o
 | POST | `/api/connections/{id}/sync` | `resources:manage` | reconcile everything; tag vanished objects `stale` |
 | POST | `/api/admin/reload` | `sources:manage` | rebuild the provider cache |
 | GET/POST | `/api/resource-specs` | `view` / `resources:manage` | resource catalog |
+| POST | `/api/resource-specs/batch-bind` | `resources:manage` | bind metrics source, query, window and step from a template across many resources |
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | one catalog entry |
 | GET | `/api/settings` | `view` | instance settings |
 | PUT | `/api/settings` | `settings:manage` | update settings |
 
-Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv`, `reportWebhookKind` and `inventorySyncMinutes` (0 = off, 5–1440 minutes). Schedule changes take effect on the next tick without a restart.
+Batch bind accepts `{ids, sourceId, query, window?, step?}` where `query` is a template using `{{name}}`, `{{id}}`, `{{nativeId}}`, `{{externalId}}`, `{{group}}`, `{{project}}`, `{{env}}`, `{{module}}` or `{{owner}}`; at least one placeholder is required and the source must advertise `metrics`. It returns `{sourceId, updated, ids, skipped[]}` with a reason per skipped row.
+
+Settings include `orgName`, `refreshSeconds`, `defaultTheme`, `retentionDays`, `defaultHeadroomDays`, `snapshotHour`, `reportHour`, `weeklyReportEnabled`, `reportWebhookEnv`, `reportWebhookKind`, `inventorySyncMinutes` (0 = off, 5–1440 minutes) and `taskHistoryLimit` (50–5000, default 500). Schedule changes take effect on the next tick without a restart; lowering `taskHistoryLimit` prunes old `task_runs` rows as soon as settings are saved.
 
 Credentials are not written through the API. A source stores environment variable names (`usernameEnv`, `passwordEnv`); the deployment injects the values.
 

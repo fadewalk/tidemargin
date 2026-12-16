@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, Boxes, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Boxes, Link2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useInstance } from "../instance";
@@ -9,6 +9,7 @@ import { CapacityBand } from "../components/CapacityBand";
 import { Sparkline } from "../components/Sparkline";
 import { QualityText } from "../components/StatusPill";
 import { ResourceForm } from "../components/ResourceForm";
+import { BatchBindDrawer } from "../components/BatchBindDrawer";
 import { Badge, ConfirmDialog, EmptyState, IconButton, Skeleton, useToast } from "../components/ui";
 import { completeSeries, domainLabel, domainShort, formatHeadroom, formatNumber, levelLabel } from "../format";
 
@@ -42,6 +43,7 @@ export function Resources() {
   const [level, setLevel] = useState<Level | "all">("all");
   const [q, setQ] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [bindOpen, setBindOpen] = useState(false);
   const [editingSpec, setEditingSpec] = useState<ResourceSpec | null>(null);
   const [deleting, setDeleting] = useState<ResourceSpec | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
@@ -145,9 +147,14 @@ export function Resources() {
           </p>
         </div>
         {canManage ? (
-          <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={14} /> 新增资源
-          </button>
+          <div className="page-actions">
+            <button className="btn btn-ghost" onClick={() => setBindOpen(true)}>
+              <Link2 size={14} /> 批量绑定指标
+            </button>
+            <button className="btn btn-primary" onClick={openCreate}>
+              <Plus size={14} /> 新增资源
+            </button>
+          </div>
         ) : (
           <span className="readonly-chip">只读视图</span>
         )}
@@ -299,6 +306,15 @@ export function Resources() {
         busy={deletingBusy}
         onConfirm={remove}
         onClose={() => setDeleting(null)}
+      />
+      <BatchBindDrawer
+        open={bindOpen}
+        onClose={() => setBindOpen(false)}
+        specs={specs}
+        sources={connections}
+        onBound={async () => {
+          await Promise.all([load(), refreshInstance()]);
+        }}
       />
     </>
   );

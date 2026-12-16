@@ -5,6 +5,8 @@ import type {
   ConnectorDescriptor,
   DiscoverResponse,
   ImportResponse,
+  BatchBindRequest,
+  BatchBindResponse,
   SyncResponse,
   CsvPreviewResponse,
   CsvImportResponse,
@@ -125,6 +127,8 @@ export const api = {
   updateResourceSpec: (id: string, body: ResourceSpec) =>
     send<ResourceSpec>(`/api/resource-specs/${encodeURIComponent(id)}`, "PUT", body),
   deleteResourceSpec: (id: string) => send<void>(`/api/resource-specs/${encodeURIComponent(id)}`, "DELETE"),
+  batchBindResourceSpecs: (body: BatchBindRequest) =>
+    send<BatchBindResponse>("/api/resource-specs/batch-bind", "POST", body),
 
   settings: () => get<Settings>("/api/settings"),
   saveSettings: (body: Settings) => send<Settings>("/api/settings", "PUT", body),

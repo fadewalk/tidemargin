@@ -36,6 +36,7 @@ const defaults: SettingsShape = {
   reportWebhookEnv: "TIDEMARGIN_REPORT_WEBHOOK",
   reportWebhookKind: "feishu",
   inventorySyncMinutes: 0,
+  taskHistoryLimit: 500,
 };
 
 export function Settings() {
@@ -68,6 +69,7 @@ export function Settings() {
         refreshSeconds: Number(form.refreshSeconds) || 30,
         retentionDays: Number(form.retentionDays) || 90,
         defaultHeadroomDays: Number(form.defaultHeadroomDays) || 30,
+        taskHistoryLimit: Number(form.taskHistoryLimit) || 500,
       });
       setForm(saved);
       await refresh();
@@ -215,6 +217,12 @@ export function Settings() {
                       <div className="input-with-suffix">
                         <input className="form-input mono" type="number" min={0} max={1440} value={form.inventorySyncMinutes} onChange={(event) => update("inventorySyncMinutes", Number(event.target.value))} />
                         <span>分钟</span>
+                      </div>
+                    </Field>
+                    <Field label="任务历史保留条数" required hint="50–5000；每次任务结束后只保留最近 N 条运行记录，保存时立即清理">
+                      <div className="input-with-suffix">
+                        <input className="form-input mono" type="number" min={50} max={5000} value={form.taskHistoryLimit} onChange={(event) => update("taskHistoryLimit", Number(event.target.value))} />
+                        <span>条</span>
                       </div>
                     </Field>
                     <Field label="Webhook 类型" hint="决定推送载荷格式">

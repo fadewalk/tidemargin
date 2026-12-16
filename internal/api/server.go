@@ -24,7 +24,7 @@ import (
 	"github.com/fadewalk/tidemargin/internal/tasks"
 )
 
-const Version = "0.14.0"
+const Version = "0.15.0"
 
 // Server holds the data provider. Connectors are deliberately behind it so
 // adding a source does not change the HTTP contract.
@@ -135,6 +135,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/inventory/csv/preview", s.require(auth.PermManageResources, s.previewCSV))
 	mux.Handle("POST /api/inventory/csv/import", s.require(auth.PermManageResources, s.importCSV))
 	mux.Handle("POST /api/resource-specs", s.require(auth.PermManageResources, s.createResourceSpec))
+	mux.Handle("POST /api/resource-specs/batch-bind", s.require(auth.PermManageResources, s.batchBindResourceSpecs))
 	mux.Handle("PUT /api/resource-specs/{id}", s.require(auth.PermManageResources, s.updateResourceSpec))
 	mux.Handle("DELETE /api/resource-specs/{id}", s.require(auth.PermManageResources, s.deleteResourceSpec))
 	mux.Handle("PUT /api/settings", s.require(auth.PermManageSettings, s.saveSettings))

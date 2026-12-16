@@ -77,7 +77,7 @@ curl -b cookies.txt 'http://localhost:8787/api/resources?domain=kubernetes&level
 | GET | `/api/report.md` | `view` | 当前 ISO 周周报 Markdown |
 | GET | `/api/report.html` | `view` | 当前 ISO 周独立 HTML 报告 |
 
-手动运行与定时调度共用同一条任务链路；并发运行同一类任务返回 `409`。
+手动运行与定时调度共用同一条任务链路；并发运行同一类任务返回 `409`。`task_runs` 完成后按 `taskHistoryLimit` 裁剪，默认保留最近 500 条。
 
 - 每日快照：按实例设置 `snapshotHour`（默认 02:00，服务器本地时间）运行；服务重启后当天没有成功记录会补跑一次，失败最多重试 3 次。
 - 周报：按 `reportHour`（默认 08:00）在每周一生成，先写 `report_archives`，再按 `reportWebhookKind`（`feishu` / `slack` / `json`）推送。Webhook 只保存环境变量名 `reportWebhookEnv`，URL 由进程环境注入；未设置时只归档、不推送。
@@ -172,11 +172,14 @@ CSV 接口接受 `{csv, filename?, source?, mapping}`（`mapping` 含 `id,name,d
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET/POST | `/api/resource-specs` | `view` / `resources:manage` | 资源目录列表 / 新建 |
+| POST | `/api/resource-specs/batch-bind` | `resources:manage` | 按查询模板批量绑定指标源、查询、窗口与步长 |
 | GET/PUT/DELETE | `/api/resource-specs/{id}` | `view` / `resources:manage` | 详情 / 更新 / 删除 |
 | GET | `/api/settings` | `view` | 实例设置 |
 | PUT | `/api/settings` | `settings:manage` | 更新实例设置 |
 
-设置字段包括 `orgName`、`refreshSeconds`、`defaultTheme`、`retentionDays`、`defaultHeadroomDays`、`snapshotHour`、`reportHour`、`weeklyReportEnabled`、`reportWebhookEnv`、`reportWebhookKind`、`inventorySyncMinutes`（0 = 关闭，5–1440 分钟）。调度字段保存后下一次 tick 生效，不需要重启。
+设置字段包括 `orgName`、`refreshSeconds`、`defaultTheme`、`retentionDays`、`defaultHeadroomDays`、`snapshotHour`、`reportHour`、`weeklyReportEnabled`、`reportWebhookEnv`、`reportWebhookKind`、`inventorySyncMinutes`（0 = 关闭，5–1440 分钟）、`taskHistoryLimit`（任务历史保留条数，50–5000，默认 500）。调度字段保存后下一次 tick 生效，不需要重启；降低 `taskHistoryLimit` 后保存会立即裁剪旧的 `task_runs`。
+
+批量绑定接受 `{ids, sourceId, query, window?, step?}`：`query` 是含 `{{name}}` / `{{id}}` / `{{nativeId}}` / `{{externalId}}` / `{{group}}` / `{{project}}` / `{{env}}` / `{{module}}` / `{{owner}}` 的模板；必须至少包含一个占位符，数据源必须提供 `metrics` 能力。返回 `{sourceId, updated, ids, skipped[]}`，跳过项给出原因（资源不存在或字段校验失败）。
 
 一个资源可以有指标绑定，也可以只有资源目录（inventory-only）。指标源只回答“用了多少”；总量、分配量、归属来自资源目录。
 

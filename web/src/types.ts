@@ -324,6 +324,7 @@ export interface Settings {
   reportWebhookEnv: string;
   reportWebhookKind: "feishu" | "slack" | "json" | string;
   inventorySyncMinutes: number;
+  taskHistoryLimit: number;
 }
 
 export interface ReportArchiveMeta {
@@ -334,6 +335,27 @@ export interface ReportArchiveMeta {
   summary: string;
   deliveryStatus: "sent" | "failed" | "not_configured" | "pending" | string;
   deliveryMessage?: string;
+}
+
+export interface BatchBindRequest {
+  ids: string[];
+  sourceId: string;
+  query: string;
+  window?: string;
+  step?: string;
+}
+
+export interface BatchBindSkip {
+  id: string;
+  name?: string;
+  reason: string;
+}
+
+export interface BatchBindResponse {
+  sourceId: string;
+  updated: number;
+  ids: string[];
+  skipped: BatchBindSkip[];
 }
 
 export interface DiscoverResponse {

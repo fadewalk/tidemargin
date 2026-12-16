@@ -80,6 +80,17 @@ Systems with no API that can only export a spreadsheet can use **CSV import** at
 
 ![Importing inventory from CSV: auto-mapping, reconciliation preview and skipped rows](/screenshots/csv-import.png)
 
+## After import: batch metric binding
+
+Inventory import answers "where does the resource come from, who owns it and what is the quota". Water levels still come from a metrics source. **Batch bind metrics** at the top right of the Resources page renders one query template across many resources:
+
+- Only enabled connections that advertise the `metrics` capability are listed; pick window and step (default `30d` / `1h`).
+- Placeholders: `{{name}}`, `{{id}}`, `{{nativeId}}` (the upstream ID after the last colon of externalId, e.g. the CSV asset ID), `{{externalId}}`, `{{group}}`, `{{project}}`, `{{env}}`, `{{module}}`, `{{owner}}`. At least one placeholder is required; static queries are rejected so a batch cannot silently point at one series.
+- Scopes: unbound, imported-and-unbound, or all resources; narrow with search and tick individual rows. The drawer previews the first five rendered queries.
+- Writes touch only `sourceId / query / window / step`; quota, allocation, ownership and `externalId` are preserved, so a later inventory sync cannot drop the binding. Each row still goes through resource validation; failures are skipped with a reason.
+
+![Batch metric binding: rendering a query template with placeholders](/screenshots/batch-bind.png)
+
 ## Connecting a source
 
 1. Open **Sources → Connector catalog** and pick **Generic inventory / CMDB**.

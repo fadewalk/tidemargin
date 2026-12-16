@@ -417,10 +417,16 @@ func scanResource(row scanner) (model.ResourceSpec, error) {
 	return spec, nil
 }
 
+// ValidationError marks operator-facing validation failures so the HTTP layer
+// can answer 400 instead of 500 regardless of the message language.
+type ValidationError struct{ Message string }
+
+func (e ValidationError) Error() string { return e.Message }
+
 func (s *Store) UpsertResourceSpec(ctx context.Context, spec model.ResourceSpec) (model.ResourceSpec, error) {
 	spec = normalizeResource(spec)
 	if err := ValidateResourceSpec(spec); err != nil {
-		return model.ResourceSpec{}, err
+		return model.ResourceSpec{}, ValidationError{Message: err.Error()}
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if spec.CreatedAt == "" {
@@ -547,15 +553,47 @@ func (s *Store) FinishTaskRun(ctx context.Context, run model.TaskRun) error {
 		return ErrNotFound
 	}
 	// Task history is an audit aid, not an archive: keep it bounded so a
-	// long-running instance does not grow the SQLite file forever.
+	// long-running instance does not grow the SQLite file forever. The bound
+	// comes from settings (default 500 rows, about two years of daily runs).
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM task_runs WHERE id NOT IN (
-		SELECT id FROM task_runs ORDER BY started_at DESC, id DESC LIMIT ?)`, maxTaskRuns)
+		SELECT id FROM task_runs ORDER BY started_at DESC, id DESC LIMIT ?)`, s.taskHistoryLimit(ctx))
 	return nil
 }
 
-// maxTaskRuns bounds the task audit table. 500 rows is roughly two years of
-// daily snapshots plus retries.
-const maxTaskRuns = 500
+const (
+	defaultTaskHistoryLimit = 500
+	minTaskHistoryLimit     = 50
+	maxTaskHistoryLimit     = 5000
+)
+
+// taskHistoryLimit reads the configured bound, falling back to the default
+// when settings are unavailable or out of range.
+func (s *Store) taskHistoryLimit(ctx context.Context) int {
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		return defaultTaskHistoryLimit
+	}
+	limit := settings.TaskHistoryLimit
+	if limit < minTaskHistoryLimit || limit > maxTaskHistoryLimit {
+		return defaultTaskHistoryLimit
+	}
+	return limit
+}
+
+// PruneTaskRuns trims task_runs to limit newest rows and returns how many
+// rows were removed. Used when settings are saved so lowering the bound takes
+// effect immediately instead of waiting for the next task run.
+func (s *Store) PruneTaskRuns(ctx context.Context, limit int) (int64, error) {
+	if limit < minTaskHistoryLimit || limit > maxTaskHistoryLimit {
+		limit = defaultTaskHistoryLimit
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM task_runs WHERE id NOT IN (
+		SELECT id FROM task_runs ORDER BY started_at DESC, id DESC LIMIT ?)`, limit)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
 
 // ListTaskRuns returns newest first.
 func (s *Store) ListTaskRuns(ctx context.Context, limit int) ([]model.TaskRun, error) {
@@ -667,6 +705,7 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 		RetentionDays: 90, DefaultHeadroom: 30,
 		SnapshotHour: 2, ReportHour: 8, WeeklyReportEnabled: true,
 		ReportWebhookEnv: "TIDEMARGIN_REPORT_WEBHOOK", ReportWebhookKind: "feishu",
+		TaskHistoryLimit: defaultTaskHistoryLimit,
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
 	if err != nil {
@@ -701,6 +740,8 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 			out.ReportWebhookKind = value
 		case "inventorySyncMinutes":
 			out.InventorySyncMinutes, _ = strconv.Atoi(value)
+		case "taskHistoryLimit":
+			out.TaskHistoryLimit, _ = strconv.Atoi(value)
 		}
 	}
 	return out, rows.Err()
@@ -709,7 +750,7 @@ func (s *Store) GetSettings(ctx context.Context) (model.Settings, error) {
 func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) (model.Settings, error) {
 	settings = normalizeSettings(settings)
 	if err := ValidateSettings(settings); err != nil {
-		return model.Settings{}, err
+		return model.Settings{}, ValidationError{Message: err.Error()}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -728,6 +769,7 @@ func (s *Store) SaveSettings(ctx context.Context, settings model.Settings) (mode
 		"reportWebhookEnv":     settings.ReportWebhookEnv,
 		"reportWebhookKind":    settings.ReportWebhookKind,
 		"inventorySyncMinutes": strconv.Itoa(settings.InventorySyncMinutes),
+		"taskHistoryLimit":     strconv.Itoa(settings.TaskHistoryLimit),
 	}
 	for key, value := range values {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?)
@@ -920,6 +962,9 @@ func normalizeSettings(settings model.Settings) model.Settings {
 	if settings.ReportWebhookKind == "" {
 		settings.ReportWebhookKind = "feishu"
 	}
+	if settings.TaskHistoryLimit == 0 {
+		settings.TaskHistoryLimit = defaultTaskHistoryLimit
+	}
 	return settings
 }
 
@@ -1030,6 +1075,9 @@ func ValidateSettings(settings model.Settings) error {
 	}
 	if settings.InventorySyncMinutes != 0 && (settings.InventorySyncMinutes < 5 || settings.InventorySyncMinutes > 1440) {
 		return errors.New("清单自动同步间隔需为 0（关闭）或 5–1440 分钟")
+	}
+	if settings.TaskHistoryLimit < minTaskHistoryLimit || settings.TaskHistoryLimit > maxTaskHistoryLimit {
+		return fmt.Errorf("任务历史保留条数需在 %d–%d 之间", minTaskHistoryLimit, maxTaskHistoryLimit)
 	}
 	if settings.ReportWebhookEnv != "" {
 		for _, ch := range settings.ReportWebhookEnv {

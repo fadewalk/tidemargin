@@ -50,7 +50,7 @@ Open the [interactive architecture explorer](https://fadewalk.github.io/tidemarg
 - **Capacity model**: CPU, memory, disk, Redis, MySQL, Ceph, GPU, MQ, object storage and custom domains.
 - **Daily snapshots**: per-resource history persisted in SQLite with retention; trend and forecast use history so a source outage does not erase evidence.
 - **Tasks and reports**: a task center with daily snapshot runs, weekly reports, retries and manual runs; reports are archived before webhook delivery and remain downloadable as Markdown or standalone HTML.
-- **Sources**: multiple Prometheus / VictoriaMetrics instances; SQLite resource catalog; Kubernetes, generic inventory (CMDB) and CSV fallback import with discovery, full sync, scheduled reconciliation and `stale` marking, configured by field mapping with no vendor lock-in.
+- **Sources**: multiple Prometheus / VictoriaMetrics instances; SQLite resource catalog; Kubernetes, generic inventory (CMDB) and CSV fallback import with discovery, full sync, scheduled reconciliation and `stale` marking, batch metric binding, configured by field mapping with no vendor lock-in.
 - **Review workflow**: `draft → pending → approved / rejected → executed`, audited at every transition.
 - **Identity**: local accounts, LDAP / AD, HttpOnly sessions, `admin / editor / viewer` RBAC, user and audit management.
 - **Console**: overview, resources, reviews, weekly report, sources, settings, users and permissions; light and dark themes.

@@ -454,6 +454,7 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if s.taskRunner != nil {
 		s.taskRunner.SetHour(saved.SnapshotHour)
 	}
+	_, _ = s.store.PruneTaskRuns(r.Context(), saved.TaskHistoryLimit)
 	writeJSON(w, http.StatusOK, saved)
 }
 
@@ -504,6 +505,11 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {
+	var validation store.ValidationError
+	if errors.As(err, &validation) {
+		writeError(w, http.StatusBadRequest, validation.Message)
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())

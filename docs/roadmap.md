@@ -84,7 +84,7 @@
 - [x] 周报导出 Markdown/HTML；报告页提供导出入口。
 - [x] 周报定时生成、归档与 Webhook 推送（飞书 / Slack / 通用 JSON）。
 - [x] 快照小时、周报小时、周报开关与 Webhook 配置在线修改。
-- [ ] 任务历史保留条数与自动清理策略。
+- [x] 任务历史保留条数与自动清理策略（`taskHistoryLimit`，默认 500）。
 - [ ] PostgreSQL store 适配；Helm chart 与 Docker 实机验证。
 - [ ] LDAP group → role 映射、审批组、OIDC / SSO。
 - [ ] 首次初始化 token 或 loopback 限制。

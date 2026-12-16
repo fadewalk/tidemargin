@@ -140,7 +140,7 @@ export function Tasks() {
         <div className="card-head">
           <div>
             <div className="card-title">运行历史</div>
-            <div className="card-sub">最近 50 次；失败的定时任务会重试 3 次，每次失败都会留记录。</div>
+            <div className="card-sub">最多加载最近 50 次；保留最近 {settings?.taskHistoryLimit ?? 500} 条运行记录（可在设置中调整），失败的定时任务会重试 3 次。</div>
           </div>
           <button className="icon-btn" onClick={() => void load()} title="刷新运行历史" aria-label="刷新运行历史">
             <RefreshCw size={14} />

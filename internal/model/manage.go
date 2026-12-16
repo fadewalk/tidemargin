@@ -66,4 +66,8 @@ type Settings struct {
 	// connections (CMDB / Kubernetes). 0 disables the schedule; a manual sync
 	// and the "发现资源" import path stay available either way.
 	InventorySyncMinutes int `json:"inventorySyncMinutes"`
+
+	// TaskHistoryLimit bounds how many task_runs rows are kept. The store
+	// trims after every run and when settings are saved.
+	TaskHistoryLimit int `json:"taskHistoryLimit"`
 }
